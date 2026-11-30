@@ -1,6 +1,6 @@
 import { inBatches } from "./batches";
 import { Notice, TFile } from "obsidian";
-import { BLOCKED_MARKER, descendants, duplicateRepeats, fixIndent, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortAll, sortTasks, TaskLine, taskText } from "./codec";
+import { BLOCKED_MARKER, descendants, duplicateRepeats, fixIndent, identicalCopies, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortAll, sortTasks, TaskLine, taskText } from "./codec";
 import { DailyNotes } from "./daily";
 import { addDays, validDate, BlockedKind, BlockedMode, localDate, makeId, markerOf, MAX_DAYS, MAX_PLANNED_SESSIONS, MAX_WORK_SESSIONS, Movement, nextDate, path, PRIORITIES, Priority, setStatus, startPlanned, Status, Task, taskFrom, WorkSession } from "./model";
 import { blockAt, claimHolds, dueStarts, dueStops, plannable } from "./planning";
@@ -330,6 +330,16 @@ export class TaskService {
     } catch { new Notice("Previous scheduled occurrence is missing, ambiguous or changed. Preserved existing lines; use the references list to repair."); }
   }
   private isProjectFile(file: TFile): boolean { return this.repo.isProjectNote(file) || file.path.startsWith(`${this.repo.projectFolder()}/`); }
+  /** Takes away the extra copies of a todo that read exactly alike (what two synced devices leave behind), so a status change is not refused for them. Copies that differ are left for the person. Returns whether it wrote. No Undo: the status change that follows rewrites the same lines. */
+  private async removeIdenticalCopies(task: Task, notes: { file: TFile; text: string }[], context?: Context): Promise<boolean> {
+    const files: string[] = [];
+    for (const note of notes) {
+      const drop = identicalCopies(note.text, task.id, context?.file.path === note.file.path ? context.line.line : undefined); if (!drop.length) continue;
+      try { await this.edit(note.file, note.text, removeLines(note.text, drop)); files.push(note.file.path); } catch { /* The copies stay, and the change is refused as before. */ }
+    }
+    if (files.length) new Notice(`“${task.title}” was on identical lines in ${files.join(", ")}; the extra ones were removed.`);
+    return files.length > 0;
+  }
   /**
    * Sets a task's status in its note and on every line that shows it. Completing or canceling a task also completes or cancels its subtasks that are still open
    * (done and canceled ones are never changed, reopening and starting do not cascade), with one notice that can undo exactly what happened to the subtasks.
@@ -342,7 +352,10 @@ export class TaskService {
     }
     // A task on two lines of one note (a todo copied and pasted) does not change: which line is meant is unclear. The todo that was ticked gets its marker back.
     // A recurring task's line in another daily note is that day's own and is not written here (see syncLines), so a doubled one there does not count.
-    const twice = (await this.repo.occurrences(id)).find(o => o.tasks.length > 1 && !(before.recurring && this.daily.date(o.file.path) && o.file.path !== context?.file.path));
+    const counts = (o: { file: TFile; tasks: TaskLine[] }) => o.tasks.length > 1 && !(before.recurring && this.daily.date(o.file.path) && o.file.path !== context?.file.path);
+    let found = await this.repo.occurrences(id);
+    if (await this.removeIdenticalCopies(before, found.filter(counts), context)) found = await this.repo.occurrences(id);
+    const twice = found.find(counts);
     if (twice) {
       if (context) await this.clean(context, markerOf(before)).catch(() => undefined);
       throw new Error(onTwoLines(before.title, twice.file.path, twice.tasks.length, "Delete one copy, then change its status again."));

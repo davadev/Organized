@@ -252,6 +252,15 @@ export function insertUnder(text: string, parentId: string, line: string, unit =
   let end = parents[0].line + 1; while (end < lines.length && lines[end].trim() && indentation(lines[end]) > indentation(own)) end++;
   lines.splice(end, 0, `${childBase(own, unit)}${line}`); return lines.join(newline);
 }
+/**
+ * Zero-based lines of extra copies of the task `id` in one note: the ones that read exactly like the kept copy (the marker aside) and hold nothing nested. This is what a sync merge of two devices' edits leaves behind.
+ * The copy at line `keep` stays (else the first one). A copy that differs in any way, or has something nested under it, is not listed: which line is meant is then unclear.
+ */
+export function identicalCopies(text: string, id: string, keep?: number): number[] {
+  const lines = text.split(/\r?\n/); const copies = parseTasks(text).filter(t => t.id === id);
+  const key = (task: TaskLine) => task.raw.replace(/\[.\]/, "[ ]"); const kept = copies.find(t => t.line === keep) ?? copies[0];
+  return copies.filter(t => t !== kept && key(t) === key(kept) && blockEnd(lines, t.line) === t.line + 1).map(t => t.line);
+}
 /** Where a todo's block (the todo and everything nested under it) ends, as a line index. */
 function blockEnd(lines: string[], line: number): number {
   let end = line + 1; while (end < lines.length && lines[end].trim() && indentation(lines[end]) > indentation(lines[line])) end++;

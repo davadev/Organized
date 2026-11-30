@@ -163,8 +163,20 @@ describe("project sections and start date", () => {
   });
   it("refuses a status change while a project note holds the task twice, and touches no note", async () => {
     const h = harness(); const task = await h.repo.create("Twice"); const note = `${h.repo.projectFolder()}/Dup.md`;
-    const daily: any = await h.add(`Daily/${localDate()}.md`, `# Today\n- [ ] Twice <!--organized:${task.id}-->\n`); const project = `---\norganized_type: project\n---\n- [ ] Twice <!--organized:${task.id}-->\n- [ ] Twice <!--organized:${task.id}-->\n`; await h.add(note, project);
+    const daily: any = await h.add(`Daily/${localDate()}.md`, `# Today\n- [ ] Twice <!--organized:${task.id}-->\n`); const project = `---\norganized_type: project\n---\n- [ ] Twice <!--organized:${task.id}-->\n- [ ] Twice again <!--organized:${task.id}-->\n`; await h.add(note, project);
     await expect(h.service.status(task.id, "completed")).rejects.toThrow(`“Twice” is on 2 lines in ${note}. Delete one copy`); expect(h.texts.get(daily.path)).toBe(`# Today\n- [ ] Twice <!--organized:${task.id}-->\n`); expect(h.texts.get(note)).toBe(project); expect((await h.repo.read(task.id)).status).toBe("open");
+  });
+  it("removes the extra copy when a project note holds the task twice under two headings, and refuses what differs or has something nested", async () => {
+    const h = harness(); const task = await h.repo.create("Work"); const note = `${h.repo.projectFolder()}/Work.md`; const line = `- [ ] Work <!--organized:${task.id}-->`;
+    const text = `---\norganized_type: project\n---\n## Ongoing\n${line}\n\n## Ongoing\n${line}\n`; await h.add(note, text);
+    await h.service.status(task.id, "canceled"); const after = h.texts.get(note)!; expect(parseTasks(after).filter(t => t.id === task.id)).toHaveLength(1); expect((await h.repo.read(task.id)).status).toBe("canceled");
+    expect(Notice.instances.some(n => String(n.message).includes("identical lines"))).toBe(true);
+    // A copy with something nested under it is not touched, and the change is refused as before.
+    const other = await h.repo.create("Kept"); const keep = `- [ ] Kept <!--organized:${other.id}-->`; const nested = `---\norganized_type: project\n---\n${keep}\n${keep}\n\t- [ ] child\n`; await h.add(`${h.repo.projectFolder()}/Kept.md`, nested);
+    await expect(h.service.status(other.id, "completed")).rejects.toThrow("is on 2 lines"); expect(h.texts.get(`${h.repo.projectFolder()}/Kept.md`)).toBe(nested);
+    // A note that cannot be written leaves the copies, and the change is refused as before.
+    const busy = await h.repo.create("Busy"); const bline = `- [ ] Busy <!--organized:${busy.id}-->`; const bnote: any = await h.add(`${h.repo.projectFolder()}/Busy.md`, `---\norganized_type: project\n---\n${bline}\n${bline}\n`);
+    vi.spyOn(h.repo, "write").mockRejectedValue(new Error("changed concurrently")); await expect(h.service.status(busy.id, "completed")).rejects.toThrow("is on 2 lines"); expect(bnote).toBeTruthy();
   });
   it("dates the start of projects that lack one, keeps an existing start and sets one when a colour is chosen", async () => {
     const h = harness(); const folder = h.repo.projectFolder(); const old: any = await h.add(`${folder}/Old.md`, `---\norganized_type: project\n---\nbody`); const dated: any = await h.add(`${folder}/Dated.md`, `---\norganized_type: project\norganized_start: 2025-05-05\n---\n`);
