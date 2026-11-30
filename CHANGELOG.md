@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The note no longer jumps while you type.** Each autosave of the note you were typing in redrew every todo's property widgets, which come back empty and fill in a moment later, so the lines changed height and the view scrolled by itself. An autosave of the note being edited now redraws only the side panel; a change to a task note still refreshes the widgets.
 - **Status changes wait less on a big vault.** Finding every todo of a task (done on each status change, reschedule, rename and similar) read the notes one after another and parsed each one. Notes are now read a few at a time and parsed only when they contain the task's id. The result is the same, in the same order.
 - **Switching a repeat off leaves ordinary todos.** The copies that stay (today's, or one already ticked) kept a hidden `<!--organized:repeat-->` comment, so they still looked like repeat copies in source mode and the plugin treated them as such. The comment is now removed from them; their text and status are untouched.
 - **A task on two identical lines can be cancelled again.** When two devices edited a project note at the same time, the sync could leave the same todo on two lines (for example under two `Ongoing` headings), and changing the task's status was refused and flipped back. If the lines read exactly alike and nothing is nested under the extra one, the extra line is removed (the notice names the note) and the change goes through. Lines that differ, or an extra line with subtasks, are still left for you, as before.
