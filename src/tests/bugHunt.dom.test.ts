@@ -260,13 +260,17 @@ describe('bug hunt regressions', () => {
     // A task that was not in the note, pasted twice at once.
     const other = await repo.create('Other'); const twice = paste(h.texts.get(file.path)!, `\n- [ ] Other <!--organized:${other.id}-->`.repeat(2)); expect(Notice.instances.at(-1)?.message).toContain('“Other” is now on 2 lines');
     editor.setValue(twice.replace(/\n- \[ \] Other.*/g, '')); h.texts.set(file.path, editor.getValue());
-    // Ticking either copy is refused: the task stays open and the box is unticked again.
+    // Ticking a copy that differs from the other is refused: the task stays open and the box is unticked again.
+    const same = editor.getValue(); const differing = same.replace(`## Right\n${line}`, `## Right\n- [ ] Moved again <!--organized:${task.id}-->`); expect(differing).not.toBe(same); editor.setValue(differing); h.texts.set(file.path, differing);
     click(plugin, editor, task.id, 'x'); await flush();
     expect((await repo.read(task.id)).status).toBe('open'); expect(editor.getValue()).not.toContain('[x]');
     expect(Notice.instances.at(-1)?.message).toBe('Organized: “Moved” is on 2 lines in Note.md. Delete one copy, then change its status again.');
     // With the original deleted, the copy under the right heading is the task.
     const moved = editor.getValue().replace(`${line}\n`, ''); editor.setValue(moved); h.texts.set(file.path, moved);
-    click(plugin, editor, task.id, 'x'); await flush(); expect((await repo.read(task.id)).status).toBe('completed'); expect(editor.getValue()).toBe(`## Wrong\n## Right\n- [x] Moved <!--organized:${task.id}-->\nplain text`);
+    click(plugin, editor, task.id, 'x'); await flush(); expect((await repo.read(task.id)).status).toBe('completed'); expect(editor.getValue()).toBe(`## Wrong\n## Right\n- [x] Moved again <!--organized:${task.id}-->\nplain text`);
+    // Two copies that read exactly alike are no puzzle: ticking one takes the extra away, with a notice that can undo it.
+    const alike = `## Wrong\n${line}\n## Right\n${line}\n`; editor.setValue(alike); h.texts.set(file.path, alike); await repo.update(task.id, t => ({ ...t, status: 'open' }));
+    click(plugin, editor, task.id, 'x'); await flush(); expect((await repo.read(task.id)).status).toBe('completed'); expect(parseTasks(editor.getValue()).filter(t => t.id === task.id)).toHaveLength(1); expect(editor.getValue()).toContain('[x]');
   });
   it('a recurring task is refused only for a note it is on twice that the change would write, and the refusal is named even when the ticked line cannot be put back', async () => {
     const h = harness(); const task = await h.repo.create('Repeat'); await h.repo.update(task.id, t => ({ ...t, recurring: true }));
@@ -274,8 +278,8 @@ describe('bug hunt regressions', () => {
     const today: any = await h.add(`Daily/${localDate()}.md`, line); await h.add('Daily/2099-01-01.md', `${line}\n${line}`);
     const context = () => ({ file: today, line: parseTasks(h.texts.get(today.path)!)[0] });
     await h.service.status(task.id, 'completed', context()); expect(h.texts.get(today.path)).toContain('[x]');
-    h.texts.set(today.path, `${line}\n${line}`); const stale = { file: today, line: { ...parseTasks(line)[0], raw: '- [x] gone' } };
-    await expect(h.service.status(task.id, 'open', stale)).rejects.toThrow(`“Repeat” is on 2 lines in ${today.path}.`); expect(h.texts.get(today.path)).toBe(`${line}\n${line}`);
+    const second = line.replace('Repeat', 'Repeat two'); h.texts.set(today.path, `${line}\n${second}`); const stale = { file: today, line: { ...parseTasks(line)[0], raw: '- [x] gone' } };
+    await expect(h.service.status(task.id, 'open', stale)).rejects.toThrow(`“Repeat” is on 2 lines in ${today.path}.`); expect(h.texts.get(today.path)).toBe(`${line}\n${second}`);
   });
   it('renaming, unlinking a project and making a subtask name the task and the note when a note holds a task twice, and leave that note as it is', async () => {
     const h = harness(); const task = await h.repo.create('Twice'); const other = await h.repo.create('Other'); const line = (t: { title: string; id: string }) => `- [ ] ${t.title} <!--organized:${t.id}-->`;

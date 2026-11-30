@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, newTask } from '../src/model';
 import { editorExtension } from '../src/render';
 import { Setting, editorLivePreviewField } from '../src/tests/__mocks__/obsidian';
 import { OrganizedSettingsTab } from '../src/settings';
-import { NoteConversionModal, ScheduleModal, OnboardingModal, RecurrencePicker, RetireModal, SessionModal, WhatsNewModal } from '../src/modals';
+import { NoteConversionModal, ProjectPicker, ScheduleModal, OnboardingModal, RecurrencePicker, RetireModal, SessionModal, WhatsNewModal } from '../src/modals';
 import { RELEASE_NOTES } from '../src/whatsNew/releaseNotes';
 import { parseTasks } from '../src/codec';
 import { EditorState } from '@codemirror/state';
@@ -39,7 +39,7 @@ const owner: any = {
 const view = new OrganizedInspectorView({ app } as any, owner);
 const root = document.querySelector('#app')!; root.appendChild(view.contentEl);
 let editor: EditorView | null = null;
-let modal: ScheduleModal | SessionModal | NoteConversionModal | OnboardingModal | RetireModal | WhatsNewModal | null = null;
+let modal: ProjectPicker | ScheduleModal | SessionModal | NoteConversionModal | OnboardingModal | RetireModal | WhatsNewModal | null = null;
 // The check reads the note text back after typing into the real editor.
 (window as any).editorText = () => editor?.state.doc.toString();
 // Stand-in for Obsidian's list continuation, which handles Enter in a real note (on iOS CodeMirror relies on such a command to drop the native line break).
@@ -71,6 +71,9 @@ const continueList = Prec.low(keymap.of([{ key: 'Enter', run: view => { const at
       load: d => ({ seconds: d === day(4) ? 5 * 3600 : 0, clash: d === day(6) ? 'A meeting with a long name that overlaps' : null }), budget: () => 'Planned 6h · 1h 30min of 7h 30min left', save: async () => undefined,
     });
     modal.open();
+  } else if (tab === 'ProjectPicker') {
+    // Twelve projects, search focused (the keyboard is up): the dialog must end well above the lower half of the screen and keep every project and Save reachable by scrolling.
+    modal = new ProjectPicker(app, Array.from({ length: 12 }, (_, i) => `Tasks/Projects/Project ${i + 1}.md`), [], async () => undefined, 'Tasks/Projects'); modal.open();
   } else if (tab === 'RepeatModal') {
     modal = new RecurrencePicker(app, '2026-03-04', { every: 1, unit: 'week', days: [0, 1, 2, 3, 4], monthDay: null }, async () => undefined, undefined, [{ start: '08:00', end: '12:00' }, { start: '13:00', end: '17:00' }, { start: '22:00', end: '02:00' }]);
     modal.open();

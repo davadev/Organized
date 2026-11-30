@@ -327,13 +327,13 @@ export class Repository {
   convertedTo(notePath: string): string[] {
     return this.app.vault.getMarkdownFiles().filter(f => this.isTaskRecord(f.path) && this.app.metadataCache.getFileCache(f)?.frontmatter?.converted_to === notePath).map(f => this.idOf(f, object(this.app.metadataCache.getFileCache(f)?.frontmatter)));
   }
+  /** Every todo that carries `id`, by note. Notes are read a few at a time and only parsed when their text names the id, so a status change does not wait on the whole vault one note after another. */
   async occurrences(id: string): Promise<{ file: TFile; text: string; tasks: TaskLine[] }[]> {
-    const result: { file: TFile; text: string; tasks: TaskLine[] }[] = [];
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (this.isTaskRecord(file.path)) continue;
-      const text = await this.readText(file); const tasks = parseTasks(text).filter(t => t.id === id);
-      if (tasks.length) result.push({ file, text, tasks });
-    }
-    return result;
+    const files = this.app.vault.getMarkdownFiles().filter(file => !this.isTaskRecord(file.path));
+    const found = await inBatches(files, async file => {
+      const text = await this.readText(file); const tasks = text.includes(id) ? parseTasks(text).filter(t => t.id === id) : [];
+      return tasks.length ? { file, text, tasks } : null;
+    });
+    return found.filter((entry): entry is { file: TFile; text: string; tasks: TaskLine[] } => entry !== null);
   }
 }

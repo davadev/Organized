@@ -30,6 +30,13 @@ describe('repeat rules: edge cases in the notes', () => {
     expect(text).toMatch(/^recurrence: every 2 months on last$/m); expect(text).toMatch(/^recurring: true$/m);
     await h.service.recurrence(task.id, null); text = noteOf(h, task.id); expect(text).not.toMatch(/^recurrence:/m); expect(text).toMatch(/^recurring: false$/m); expect(text).toContain('recurrence_periods');
   });
+  it('stopping a repeat leaves the copies that stay as ordinary todos, without the repeat comment', async () => {
+    const h = harness(); const task = await h.repo.create('Gym'); await h.add(path(0)); await h.add(path(2));
+    await h.service.recurrence(task.id, rule('every day'));
+    h.texts.set(path(2), h.texts.get(path(2))!.replace('[ ]', '[x]'));
+    await h.service.recurrence(task.id, null);
+    expect(h.texts.get(path(0))!.trim()).toBe(`- [ ] Gym <!--organized:${task.id}-->`); expect(h.texts.get(path(2))!.trim()).toBe(`- [x] Gym <!--organized:${task.id}-->`);
+  });
   it('setting the same rule twice changes nothing and starts no new period', async () => {
     const h = harness(); const task = await h.repo.create('Gym'); for (let n = 0; n <= 3; n++) await h.add(path(n));
     await h.service.recurrence(task.id, rule('every 2 days')); const before = [0, 1, 2, 3].map(n => h.texts.get(path(n))); const periods = (await h.repo.read(task.id)).recurrence_periods;

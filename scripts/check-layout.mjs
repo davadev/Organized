@@ -39,7 +39,7 @@ try {
   for (const width of [240, 320, 360, 390, 412, 768].filter(width => scale === 1 || width <= 412)) for (const dark of [false, true]) for (const rtl of [false, true]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(({ dark, rtl }) => { document.body.className = `${dark ? 'theme-dark' : 'theme-light'} is-mobile`; document.documentElement.dir = rtl ? 'rtl' : 'ltr'; }, { dark, rtl });
-    for (const tab of ['Calendar', 'Week', 'Day', 'Task', 'NoteTasks', 'InlineEditor', 'Projects', 'Favorites', 'Settings', 'LegacySettings', 'LivePreview', 'Source', 'ScheduleModal', 'RepeatModal', 'SessionModal', 'NoteModal', 'RetireModal', 'Onboarding1', 'Onboarding2', 'Onboarding3', 'Onboarding4', 'Onboarding5', 'Onboarding6', 'Onboarding7', 'Onboarding8', 'Onboarding9', 'Onboarding10', 'Onboarding11', 'Onboarding12', 'Onboarding13', 'Onboarding14', 'Onboarding15', 'WhatsNew', 'Eof', 'AlignRight']) {
+    for (const tab of ['Calendar', 'Week', 'Day', 'Task', 'NoteTasks', 'InlineEditor', 'Projects', 'Favorites', 'Settings', 'LegacySettings', 'LivePreview', 'Source', 'ScheduleModal', 'ProjectPicker', 'RepeatModal', 'SessionModal', 'NoteModal', 'RetireModal', 'Onboarding1', 'Onboarding2', 'Onboarding3', 'Onboarding4', 'Onboarding5', 'Onboarding6', 'Onboarding7', 'Onboarding8', 'Onboarding9', 'Onboarding10', 'Onboarding11', 'Onboarding12', 'Onboarding13', 'Onboarding14', 'Onboarding15', 'WhatsNew', 'Eof', 'AlignRight']) {
       await page.evaluate(tab => window.scene(tab), tab);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       if (overflow) throw Error(`${engine}: horizontal overflow at ${width}${scale === 1 ? '' : ` with ${scale}x text`}, ${dark ? 'dark' : 'light'}, ${rtl ? 'RTL' : 'LTR'}, ${tab}`);
@@ -173,6 +173,15 @@ try {
         // Every control of every day stays inside the dialog and is wide enough to use; text wraps instead of running out.
         const fit = await page.evaluate(() => { const w = document.querySelector('.organized-modal-window').getBoundingClientRect(); const out = []; for (const el of document.querySelectorAll('.organized-modal-window input, .organized-modal-window button, .organized-schedule-day, .organized-schedule-meta, .organized-schedule-note, .organized-schedule-task')) { const b = el.getBoundingClientRect(); if (b.width && (b.left < w.left - 1 || b.right > w.right + 1)) out.push(el.className || el.getAttribute('aria-label')); if (el.matches("input[type=time], input[type=date]") && b.width < 60) out.push(`narrow ${el.getAttribute("aria-label")} ${Math.round(b.width)}`); } return { out, days: document.querySelectorAll('.organized-schedule-day').length, times: document.querySelectorAll('.organized-schedule-day input[type=time]').length }; });
         if (fit.out.length || fit.days !== 5 || fit.times !== 10) throw Error(`Schedule modal controls leave the dialog or are missing: ${JSON.stringify(fit)}`);
+        // The dialog only scrolls up and down: nothing may pan it sideways, whatever width a date field wants.
+        const sideways = await page.evaluate(() => Array.from(document.querySelectorAll('.organized-modal-window, .organized-modal-window .modal-content')).filter(el => el.scrollWidth > el.clientWidth + 1 || (el.classList.contains('modal-content') && getComputedStyle(el).overflowX !== 'hidden')).map(el => `${el.className} ${el.scrollWidth}>${el.clientWidth} ${getComputedStyle(el).overflowX}`));
+        if (sideways.length) throw Error(`Schedule modal can scroll sideways at ${width}px: ${sideways}`);
+      }
+      if (tab === 'ProjectPicker') {
+        // Keyboard up: one scrolling piece that ends in the top part of the screen, with the last project and Save inside it.
+        const picker = await page.evaluate(() => { const content = document.querySelector('.organized-modal-window .modal-content'); const list = document.querySelector('.organized-project-results'); const save = document.querySelector('.organized-modal-window .setting-item button'); const box = content.getBoundingClientRect();
+          return { bottom: box.bottom, height: innerHeight, scrolls: content.scrollHeight > content.clientHeight, listScrolls: getComputedStyle(list).overflowY !== 'visible', rows: list.querySelectorAll('.organized-project-choice').length, saveInside: content.contains(save), open: document.querySelector('.organized-modal-window').classList.contains('organized-keyboard-open') }; });
+        if (!picker.open || picker.bottom > picker.height * 0.5 || picker.listScrolls || picker.rows !== 12 || !picker.saveInside) throw Error(`${engine}: project picker is not kept above the keyboard at ${width}px: ${JSON.stringify(picker)}`);
       }
       if (tab === 'RepeatModal') {
         const box = await page.locator('.organized-modal-window').boundingBox(); if (!box || box.width > width - 8) throw Error(`Repeat modal overflows its ${width}px host: ${JSON.stringify(box)}`);

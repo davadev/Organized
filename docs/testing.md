@@ -53,6 +53,7 @@ Real-device interaction cannot be certified by desktop emulation. Stable promoti
 - 121 behavioral/policy tests; all 13 shipped TypeScript files at 100% statements, branches, functions and lines.
 - Inline editing replaces the text popup for titles and task note sections. Tests cover Save/Cancel for both, actions rendered above the field, Description-first card order, legacy `## Information` migration, and the section helpers for read/write/loose content.
 - Todo conversion tests cover confirmation, cancellation, single/plural summaries, CRLF and indentation preservation, the no-todo notice, and refusal to convert a task note. The new command is registered as `convert-todos` and delegates through the serial queue.
+- The ScheduleModal scene also fails when the dialog or its content can scroll sideways at any width (it must only scroll up and down). Real-device check still needed: with the keyboard open, the project picker list scrolls to its last row.
 - The Chromium/WebKit matrix now includes the InlineEditor and ScheduleModal scenes. Checks assert the first card is Description with Sources below it, Save sits above the inline field without host overflow, and the shared modal host is top-aligned with visible actions.
 - Build, typed lint, CSS lint, dead-code checks and cloud lint parity passed. These remain shim-based checks, not live Obsidian or real-device certification.
 
@@ -71,6 +72,10 @@ Real-device interaction cannot be certified by desktop emulation. Stable promoti
 ## Edit checkbox marker command (manual)
 
 In Live Preview and source mode on desktop, bind a key to **Edit checkbox marker** (Settings → Hotkeys). On a todo line, press it: the caret lands on the marker with the character selected (in Live Preview check that the checkbox turns into its `[ ]` source so the selection is visible). Type `x`: the todo completes as if typed. On a plain line it only shows a notice. Check the key on Windows, Linux and macOS; Option+letter can type a special character on macOS layouts.
+
+## Last day of a repeat (manual)
+- Repeat dialog → *Last day*: leave it empty (repeats for good), pick a day: the panel pill reads "Every day · until <day>", daily notes made up to that day get the todo and later ones do not, and copies already in later notes (untouched) go. A day in the past, or one the rule never reaches, is named in the dialog and nothing is saved. *Stop repeating* drops the day.
+- With the last day yesterday (edit `recurrence_end`): open today's daily note; a notice says the repeat ended, the panel shows an ordinary task, and Undo brings the repeat back.
 
 ## Left-behind tasks (manual, for testers)
 - Command *Carry left-behind tasks to today* (main device): unfinished tasks whose latest todo sits in an earlier daily note and that are not in today's or a later note come to today, with one Undo. Recurring, done, canceled, blocked and converted tasks and tasks scheduled for a later day are left alone. A ticked, canceled or blocked todo whose task is still open, and a todo whose task note is missing, are named in the notice instead of moved. Meant for checking that the automatic carry-forward missed nothing; it is not documented for users.

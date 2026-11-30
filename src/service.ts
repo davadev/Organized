@@ -1,11 +1,11 @@
 import { inBatches } from "./batches";
 import { Notice, TFile } from "obsidian";
-import { descendants, duplicateRepeats, fixIndent, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortTasks, TaskLine, taskText } from "./codec";
+import { BLOCKED_MARKER, descendants, duplicateRepeats, fixIndent, identicalCopies, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortAll, sortTasks, TaskLine, taskText } from "./codec";
 import { DailyNotes } from "./daily";
-import { addDays, BlockedKind, BlockedMode, localDate, makeId, markerOf, MAX_DAYS, MAX_PLANNED_SESSIONS, MAX_WORK_SESSIONS, Movement, nextDate, path, PRIORITIES, Priority, setStatus, startPlanned, Status, Task, taskFrom, WorkSession } from "./model";
+import { addDays, validDate, BlockedKind, BlockedMode, localDate, makeId, markerOf, MAX_DAYS, MAX_PLANNED_SESSIONS, MAX_WORK_SESSIONS, Movement, nextDate, path, PRIORITIES, Priority, setStatus, startPlanned, Status, Task, taskFrom, WorkSession } from "./model";
 import { blockAt, claimHolds, dueStarts, dueStops, plannable } from "./planning";
 import { ClockSpan, dayTimes, MAX_SKIPS, repeatingBlocks, shiftTo, stored, unworkedParts } from "./plans";
-import { formatRule, repeatsOn, Rule, sameCadence, taskRule } from "./recurrence";
+import { anchorOf, formatRule, occursBetween, repeatsOn, Rule, sameCadence, taskRule } from "./recurrence";
 import { lengthOfSeconds, seconds } from "./sessions";
 import { ProjectBudgets, projectTemplate, Repository, splitNote } from "./repository";
 import { parseWorked, retiredLines } from "./retention";
@@ -33,6 +33,7 @@ export class TaskService {
   private indexing = new Map<string, number>();
   private reconciled = "";
   private resurfaced = "";
+  private repeatsEnded = "";
   private retentionReconciled = "";
   /** While one save writes several daily notes, the answer to "recreate the missing heading?" is asked once and holds for all of them. */
   private askOnce: { answer: boolean | null } | null = null;
@@ -220,12 +221,13 @@ export class TaskService {
    * a removed day lets go of its todo. Each day's blocks become the draft's, except blocks that have begun, which are history and stay. A day whose note cannot be written is left as it was, and the notice names it.
    */
   async saveSchedule(id: string, draft: DraftDay[], context?: Context): Promise<void> {
-    if (draft.some(d => d.blocks.length)) await this.unblockForPlan(id);
     const before = await this.repo.read(id);
     if (before.recurring) throw new Error("A recurring task is planned by its repeating times; change them in Repeat.");
     if (new Set(draft.map(d => d.date)).size > MAX_DAYS) throw new Error(`A task can be scheduled for at most ${MAX_DAYS} days.`);
     const changes: Change[] = []; const failed: string[] = []; this.askOnce = { answer: null };
     try { await this.applySchedule(before, draft, context, changes, failed); } finally { this.askOnce = null; }
+    const saved = (await this.repo.read(id)).planned_sessions;
+    if (draft.some(d => d.blocks.some(b => saved.some(s => s.start === b.start && s.end === b.end)))) await this.unblockForPlan(id, changes);
     await this.syncTimes(id, changes); await this.planEdited(id, before, changes);
     const after = await this.repo.read(id); const now = Date.now(); const ahead = after.scheduled_dates.filter(day => day >= localDate());
     const planned = after.planned_sessions.filter(b => Date.parse(b.end) > now).reduce((sum, b) => sum + seconds(b), 0);
@@ -328,6 +330,16 @@ export class TaskService {
     } catch { new Notice("Previous scheduled occurrence is missing, ambiguous or changed. Preserved existing lines; use the references list to repair."); }
   }
   private isProjectFile(file: TFile): boolean { return this.repo.isProjectNote(file) || file.path.startsWith(`${this.repo.projectFolder()}/`); }
+  /** Takes away the extra copies of a todo that read exactly alike (what two synced devices leave behind), so a status change is not refused for them. Copies that differ are left for the person. Returns whether it wrote. No Undo: the status change that follows rewrites the same lines. */
+  private async removeIdenticalCopies(task: Task, notes: { file: TFile; text: string }[], context?: Context): Promise<boolean> {
+    const files: string[] = [];
+    for (const note of notes) {
+      const drop = identicalCopies(note.text, task.id, context?.file.path === note.file.path ? context.line.line : undefined); if (!drop.length) continue;
+      try { await this.edit(note.file, note.text, removeLines(note.text, drop)); files.push(note.file.path); } catch { /* The copies stay, and the change is refused as before. */ }
+    }
+    if (files.length) new Notice(`“${task.title}” was on identical lines in ${files.join(", ")}; the extra ones were removed.`);
+    return files.length > 0;
+  }
   /**
    * Sets a task's status in its note and on every line that shows it. Completing or canceling a task also completes or cancels its subtasks that are still open
    * (done and canceled ones are never changed, reopening and starting do not cascade), with one notice that can undo exactly what happened to the subtasks.
@@ -340,7 +352,10 @@ export class TaskService {
     }
     // A task on two lines of one note (a todo copied and pasted) does not change: which line is meant is unclear. The todo that was ticked gets its marker back.
     // A recurring task's line in another daily note is that day's own and is not written here (see syncLines), so a doubled one there does not count.
-    const twice = (await this.repo.occurrences(id)).find(o => o.tasks.length > 1 && !(before.recurring && this.daily.date(o.file.path) && o.file.path !== context?.file.path));
+    const counts = (o: { file: TFile; tasks: TaskLine[] }) => o.tasks.length > 1 && !(before.recurring && this.daily.date(o.file.path) && o.file.path !== context?.file.path);
+    let found = await this.repo.occurrences(id);
+    if (await this.removeIdenticalCopies(before, found.filter(counts), context)) found = await this.repo.occurrences(id);
+    const twice = found.find(counts);
     if (twice) {
       if (context) await this.clean(context, markerOf(before)).catch(() => undefined);
       throw new Error(onTwoLines(before.title, twice.file.path, twice.tasks.length, "Delete one copy, then change its status again."));
@@ -539,10 +554,24 @@ export class TaskService {
   private async resortAfter(file: TFile, task: Task, changes?: Change[]): Promise<void> {
     if (this.repo.settings().sortScope === "none") return; await this.resort(file, task, changes).catch(() => undefined);
   }
+  /** Orders a daily note that was just filled (new note, carried tasks): the todos came in at the end of their sections, and nothing else would order them. Never fails the fill; not written when already in order. */
+  private async resortNote(file: TFile, changes?: Change[]): Promise<void> {
+    const scope = this.repo.settings().sortScope; if (scope === "none") return;
+    try {
+      const text = await this.repo.readText(file); const priorities = new Map((await this.repo.list()).map(t => [t.id, t.priority]));
+      const after = sortAll(text, scope, priorities); if (after !== text) await this.edit(file, text, after, changes);
+    } catch { /* The todos are in; they stay in the order they came in. */ }
+  }
   /** Makes the task repeat by `rule`, or stops it with `null`. Daily notes from today on get (or lose) their copy to match; today's copy and every earlier one stay. */
-  async recurrence(id: string, rule: Rule | null, context?: Context, times?: ClockSpan[]): Promise<void> {
+  async recurrence(id: string, rule: Rule | null, context?: Context, times?: ClockSpan[], end: string | null = null): Promise<void> {
     const today = localDate(); const changes: Change[] = []; const skipped: string[] = [];
     const file = await this.repo.resolve(id); const before = await this.repo.readText(file); const old = await this.repo.read(id);
+    // The last day (included): not a day that is over, and a day the rule still falls on, or the repeat would end before it gave anything.
+    if (rule !== null && end !== null) {
+      if (!validDate(end) || end < today) throw new Error("The last day of a repeat must be today or later.");
+      const same = old.recurring && sameCadence(taskRule(old), rule);
+      if (!occursBetween(rule, same ? anchorOf(old) : today, today, end)) throw new Error("No day up to the end date matches this repeat; choose a later end date or another rule.");
+    }
     let started = false;
     const task = await this.repo.update(id, t => {
       started = t.status === "in_progress" && t.time_tracking_started_at === null;
@@ -553,7 +582,7 @@ export class TaskService {
       if (!keep && open) open.stop = today;
       if (rule !== null && !keep) periods.push({ start: today, stop: null });
       // A running timer keeps its claim, so the planned time it runs for still stops it (now, when that time went with the change).
-      return { ...t, status: "open", closed_at: null, auto_started_block: t.time_tracking_started_at ? t.auto_started_block : null, recurrence_times: times ?? t.recurrence_times, recurring: rule !== null, recurrence: rule ? formatRule(rule) : null, recurrence_periods: periods, daily_note_section_path: context && !this.isProjectFile(context.file) ? context.line.section : t.daily_note_section_path };
+      return { ...t, status: "open", closed_at: null, auto_started_block: t.time_tracking_started_at ? t.auto_started_block : null, recurrence_times: times ?? t.recurrence_times, recurring: rule !== null, recurrence: rule ? formatRule(rule) : null, recurrence_end: rule !== null ? end : null, recurrence_periods: periods, daily_note_section_path: context && !this.isProjectFile(context.file) ? context.line.section : t.daily_note_section_path };
     });
     changes.push({ file, before, after: await this.repo.readText(file) });
     // The task is open now: a todo a planned block had set in progress (`[/]`) would keep saying so for good. A running timer keeps its marker.
@@ -570,11 +599,13 @@ export class TaskService {
     for (const daily of this.daily.files().filter(d => d.date >= today)) {
       try {
         if (repeatsOn(task, daily.date)) await this.insert(daily.file, task, " ", true, changes);
-        else if (daily.date > today) {
+        else if (daily.date > today || rule === null) {
           // Only a copy nobody has touched goes; a ticked or edited one is the person's now.
           const text = await this.repo.readText(daily.file); const matches = parseTasks(text).filter(t => t.id === id && t.repeat);
-          if (matches.length === 1 && matches[0].marker === " ") await this.edit(daily.file, text, removeUnique(text, id, true), changes);
-          else if (matches.length > 1) skipped.push(daily.file.path);
+          if (daily.date > today && matches.length === 1 && matches[0].marker === " ") await this.edit(daily.file, text, removeUnique(text, id, true), changes);
+          else if (daily.date > today && matches.length > 1) skipped.push(daily.file.path);
+          // A copy that stays (today's, or one already ticked) no longer repeats: it keeps its text and status but loses the repeat comment, so it is an ordinary todo.
+          else if (matches.length) await this.edit(daily.file, text, matches.reduce((after, match) => replaceTask(after, match, { repeat: false }), text), changes);
         }
       } catch { skipped.push(daily.file.path); }
     }
@@ -587,24 +618,47 @@ export class TaskService {
     this.summarize(changes, task.recurring ? "Recurrence set" : "Recurrence disabled", skippedPaths.length ? `Skipped/preserved for repair: ${skippedPaths.join(", ")}` : "");
   }
   /**
+   * Switches off the repeat of every task whose last day (`recurrence_end`) is over, once a day: no more todos in new daily notes, the repeat's period closes on its last day, and the task is an ordinary
+   * task from then on, as it was (its status, its todos in the notes and its history stay). One that cannot be written is tried again the next day. One Undo for the lot.
+   */
+  private async endRepeats(today: string): Promise<void> {
+    const changes: Change[] = []; const titles: string[] = [];
+    for (const task of (await this.repo.list()).filter(t => t.recurring && t.recurrence_end !== null && t.recurrence_end < today)) {
+      const last = task.recurrence_end as string;
+      try {
+        await this.recorded(task.id, changes, () => this.repo.update(task.id, t => ({ ...t, recurring: false, recurrence: null, recurrence_periods: t.recurrence_periods.map(p => p.stop === null ? { ...p, stop: last } : p) })));
+        titles.push(task.title);
+      } catch { /* The next day's check tries again. */ }
+    }
+    if (titles.length) this.summarize(changes, "Repeat ended", `Reached the last day of the repeat, now an ordinary task: ${titles.join(", ")}.`);
+  }
+  /**
    * Brings the blocked tasks that are due on `date` into its note. A task set to open is open again (its blocked details cleared), its todo written here; one set to remind is written here as a
    * blocked todo and stays blocked: its next day moves a whole interval on, so it is gone from the notes after this one and comes back then (the next day's note does not carry it). A todo of the task
    * already in the note is left where it is.
    */
-  private async resurface(file: TFile, date: string, tasks: Task[]): Promise<void> {
+  private async resurface(file: TFile, date: string, tasks: Task[]): Promise<boolean> {
     const present = new Set(parseTasks(await this.repo.readText(file)).map(t => t.id));
-    for (const task of tasks.filter(t => t.status === "blocked" && (t.blocked_next === null || t.blocked_next <= date)).sort((a, b) => a.title.localeCompare(b.title))) {
-      const reopen = (task.blocked_mode ?? this.repo.settings().blockedDefaultMode) === "reopen"; const parent = (await this.repo.parentOf(task.id))?.id ?? null;
+    let failed = false;
+    const due = tasks.filter(t => t.status === "blocked" && (t.blocked_next === null || t.blocked_next <= date));
+    const parents = new Map<string, string | null>();
+    for (const task of due) parents.set(task.id, (await this.repo.parentOf(task.id))?.id ?? null);
+    const depth = (id: string) => { let n = 0; for (let up = parents.get(id); up && parents.has(up) && n < due.length; up = parents.get(up)) n++; return n; };
+    for (const task of due.sort((a, b) => depth(a.id) - depth(b.id) || a.title.localeCompare(b.title))) {
+      const reopen = (task.blocked_mode ?? this.repo.settings().blockedDefaultMode) === "reopen"; const parent = parents.get(task.id) ?? null;
       try {
+        // The todo first: it can fail (the note is being typed in), and a task opened with no todo anywhere would never be seen again. A failure after it leaves the task due, so the next note tries again.
+        if (!present.has(task.id)) await this.insert(file, task, reopen ? " " : "B", false, undefined, parent);
         if (reopen) await this.applyStatus(task.id, "open");
-        if (!present.has(task.id)) await this.insert(file, reopen ? await this.repo.read(task.id) : task, reopen ? " " : "B", false, undefined, parent);
         if (!reopen) await this.repo.update(task.id, t => ({ ...t, blocked_next: addDays(date, t.blocked_interval_days ?? this.repo.settings().blockedDefaultDays) }));
-      } catch { /* A todo that cannot be written now is tried again with the next note; the task stays as it is. */ }
+      } catch { failed = true; /* A todo that cannot be written now is tried again on the next check; the task stays as it is. */ }
     }
+    return !failed;
   }
-  async onDailyCreated(file: TFile): Promise<void> {
+  async onDailyCreated(file: TFile, carry = true): Promise<void> {
     const date = this.daily.date(file.path); if (!date || date < localDate()) return;
     const tasks = await this.repo.list(); const due = tasks.filter(t => repeatsOn(t, date)); let failed: Task[] = []; let reason = "";
+    const start = await this.repo.readText(file);
     // Tasks scheduled for the day get their todo now: a later day's note is not made ahead of time (see `dayNote`). Parents go first, so a subtask can go under its parent.
     const scheduled = tasks.filter(t => !t.recurring && (t.status === "open" || t.status === "in_progress") && t.scheduled_dates.includes(date));
     const parents = new Map<string, string | null>(); for (const task of scheduled) parents.set(task.id, (await this.repo.parentOf(task.id))?.id ?? null);
@@ -615,14 +669,18 @@ export class TaskService {
     for (const task of all) { try { await add(task); } catch { failed.push(task); } }
     const again = failed; failed = [];
     for (const task of again) { try { await add(task); } catch (error) { failed.push(task); reason = error instanceof Error ? error.message : String(error); } }
-    await this.resurface(file, date, tasks);
+    // On today's new note, carry open parents first; then a due blocked child can be inserted beneath them.
+    if (carry && date === localDate() && this.repo.settings().autoForward) await this.reconcile(file);
+    else await this.resurface(file, date, tasks);
+    // Only a note this fill wrote to: one that arrived already holding its tasks is the person's, and stays as it is.
+    if ((await this.repo.readText(file)) !== start) await this.resortNote(file);
     this.changed();
     if (failed.length) throw new Error(`${plural(failed.length, failed.every(t => t.recurring) ? "recurring task" : "task")} (${failed.map(t => t.title).join(", ")}) could not be added to ${file.path}: ${reason}`);
   }
   /** Adds the recurring tasks and the tasks scheduled for `date` that are missing from its note (made while this plugin was not running, or filled on another device): the same fill a new note gets, run on request. Returns the titles it added. */
   async catchUp(date: string): Promise<string[]> {
     const file = await this.daily.ensure(date); const before = new Set(parseTasks(await this.repo.readText(file)).map(t => t.id));
-    await this.onDailyCreated(file);
+    await this.onDailyCreated(file, false);
     return parseTasks(await this.repo.readText(file)).filter(t => t.id && !before.has(t.id)).map(t => t.title);
   }
   /**
@@ -674,13 +732,16 @@ export class TaskService {
     if (settings.taskRetentionDays > 0 && this.retentionReconciled !== today) {
       await this.cleanupExpiredTasks(settings.taskRetentionDays, Date.now()); this.retentionReconciled = today;
     }
-    if (this.resurfaced !== today) { this.resurfaced = today; await this.resurface(file, today, await this.repo.list()); }
-    if (!settings.autoForward || this.reconciled === today) return;
+    if (this.repeatsEnded !== today) { this.repeatsEnded = today; await this.endRepeats(today); }
+    const resurface = async () => {
+      if (this.resurfaced !== today && await this.resurface(file, today, await this.repo.list())) this.resurfaced = today;
+    };
+    if (!settings.autoForward || this.reconciled === today) { await resurface(); return; }
     const latest = new Map<string, { file: TFile; line: TaskLine; date: string }>();
     for (const daily of this.daily.files().filter(d => d.date < today).sort((a, b) => a.date.localeCompare(b.date))) {
       for (const line of parseTasks(await this.repo.readText(daily.file))) if (line.id) latest.set(line.id, { ...daily, line });
     }
-    const present = new Set(parseTasks(await this.repo.readText(file)).map(t => t.id)); const changes: Change[] = []; let skipped = 0;
+    const present = new Set(parseTasks(await this.repo.readText(file)).map(t => t.id)); const changes: Change[] = []; const carried = new Set<string>(); let skipped = 0;
     for (const [id, occurrence] of latest) {
        // The [r] marker is a recurrence instruction, not an unfinished task to carry forward.
        if (present.has(id) || ![" ", "/", ">", "<"].includes(occurrence.line.marker)) continue;
@@ -689,6 +750,7 @@ export class TaskService {
         // An unfinished todo always comes along, also when a later day is scheduled; one scheduled away (`<`, `>`) waits for its day while that is still ahead.
         if (task.recurring || ["completed", "canceled", "blocked"].includes(task.status) || ([">", "<"].includes(occurrence.line.marker) && task.scheduled && task.scheduled > today)) continue;
         await this.schedule({ file: occurrence.file, line: occurrence.line }, today, "forward", "automatic", changes);
+        carried.add(id);
         // Subtasks that travelled with their parent are in today's note now.
         for (const line of parseTasks(await this.repo.readText(file))) present.add(line.id);
       } catch { skipped++; }
@@ -703,10 +765,25 @@ export class TaskService {
         const event: Movement = { id: makeId(), kind: "forward", source: "automatic", from: last, to: today, at: new Date().toISOString() };
         const next = await this.recorded(task.id, changes, () => this.repo.update(task.id, t => ({ ...t, scheduled_dates: [...t.scheduled_dates.filter(day => day !== last), today], movement_history: [...t.movement_history, event] })));
         await this.insert(file, next, markerOf(next), false, changes, (await this.repo.parentOf(task.id))?.id ?? null); present.add(task.id);
+        carried.add(task.id);
       } catch { skipped++; }
     }
+    // A reminder may sit at the top of the note (written before its parent was there, or its parent was moved in by hand): it goes under its parent when the note has it.
+    await this.nestBlocked(file, changes);
+    if (carried.size) await this.resortNote(file, changes);
     this.reconciled = today;
+    await resurface();
     if (changes.length || skipped) this.summarize(changes, "Unfinished tasks carried to today", skipped ? `${skipped} conflict${skipped === 1 ? "" : "s"} skipped · previous line preserved.` : "");
+  }
+  /** Moves a blocked todo that is at the top of `file` under its parent's todo when the note has the parent once. A todo already nested anywhere is left, as is one whose parent is not in the note. */
+  private async nestBlocked(file: TFile, changes: Change[]): Promise<void> {
+    const unit = await this.repo.indentUnit();
+    for (const line of parseTasks(await this.repo.readText(file))) {
+      if (!line.id || line.marker !== BLOCKED_MARKER || line.parent !== null) continue;
+      const parent = await this.repo.parentOf(line.id); if (!parent) continue;
+      const text = await this.repo.readText(file); const nested = nestUnder(text, line.id, parent.id, false, unit);
+      if (nested !== null) await this.edit(file, text, nested, changes);
+    }
   }
   private async cleanupExpiredTasks(days: number, now: number): Promise<void> {
     const detail = this.repo.settings().retentionDetail; let removed = 0; const failed: string[] = [];
@@ -797,20 +874,24 @@ export class TaskService {
   async setBudget(id: string, seconds: number | null): Promise<void> { await this.repo.update(id, t => ({ ...t, time_budget_seconds: seconds })); this.changed(); }
   /** Sets time aside for a task: a block that never counts as worked. A block the task already has is not added again. */
   async addPlanned(id: string, block: WorkSession, changes?: Change[]): Promise<void> {
-    const own = changes ?? []; await this.unblockForPlan(id, own); const before = await this.repo.read(id);
+    const own = changes ?? []; const before = await this.repo.read(id);
     await this.recorded(id, own, () => this.repo.update(id, t => t.planned_sessions.some(b => b.start === block.start && b.end === block.end) ? t : { ...t, planned_sessions: [...t.planned_sessions, block].slice(-MAX_PLANNED_SESSIONS) }));
-    await this.scheduleBlockDay(before, block, own);
+    await this.unblockForPlan(id, own);
+    await this.scheduleBlockDay(await this.repo.read(id), block, own);
     // Recorded with the rest, so Undo also takes back a timer this started (an Undo whose note changed after it was recorded would refuse).
     await this.syncTimes(id, own); await this.planEdited(id, before, own); this.changed();
   }
   /** Replaces one planned block, or removes it when `to` is null. A block moved to a later day schedules the task for that day (see `scheduleBlockDay`); the day it left stays scheduled. */
   async changePlanned(id: string, from: WorkSession, to: WorkSession | null): Promise<void> {
-    const own: Change[] = []; if (to) await this.unblockForPlan(id, own); const before = await this.repo.read(id);
+    const own: Change[] = []; const before = await this.repo.read(id);
     await this.recorded(id, own, () => this.repo.update(id, t => {
       const at = t.planned_sessions.findIndex(s => s.start === from.start && s.end === from.end); if (at < 0) throw new Error("That planned block no longer exists; it may have been changed elsewhere.");
       return { ...t, planned_sessions: to ? t.planned_sessions.map((s, n) => n === at ? to : s) : t.planned_sessions.filter((_s, n) => n !== at) };
     }));
-    if (to) await this.scheduleBlockDay(before, to, own);
+    if (to) {
+      await this.unblockForPlan(id, own);
+      await this.scheduleBlockDay(await this.repo.read(id), to, own);
+    }
     await this.syncTimes(id, own); await this.planEdited(id, before, own); this.changed();
   }
   /**
