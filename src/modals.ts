@@ -457,6 +457,8 @@ export class ProjectPicker extends Modal {
       viewport.addEventListener("resize", fit); viewport.addEventListener("scroll", fit); fit();
       this.unfit = () => { viewport.removeEventListener("resize", fit); viewport.removeEventListener("scroll", fit); };
     }
+    // The keyboard may cover the window without the viewport shrinking (the viewport events above never fire), so the dialog is also kept short for good once the search has focus (see styles.css): its last rows then scroll above the keyboard.
+    search.addEventListener("focus", () => this.modalEl.addClass("organized-keyboard-open"));
     search.focus();
   }
   onClose(): void { this.unfit(); this.contentEl.empty(); }

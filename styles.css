@@ -674,7 +674,11 @@ input.task-list-item-checkbox[data-task="B"]:checked::after { mask-image: url("d
   .organized-modal-window { max-block-size: calc(100dvh - 32px); }
   .organized-modal-window .organized-modal { max-block-size: calc(70dvh - env(safe-area-inset-bottom, 0px)); }
   .organized-modal-window .organized-project-results, .organized-project-results { max-block-size: var(--organized-list-max, 45dvh); }
+  body.is-mobile .organized-modal-window.organized-keyboard-open .organized-modal { max-block-size: 36dvh; }
 }
+/* With the keyboard up on a phone, the dialog ends above it and scrolls as one piece, so the last project and Save can be reached; the list no longer scrolls inside the scrolling dialog. */
+body.is-mobile .organized-modal-window.organized-keyboard-open .organized-modal { max-block-size: 36vh; }
+body.is-mobile .organized-modal-window.organized-keyboard-open .organized-project-results { max-block-size: none; overflow-y: visible; }
 
 .organized-view .organized-panel button.organized-session-row { justify-content: flex-start; inline-size: 100%; block-size: auto; min-block-size: 0; margin-block-start: 4px; padding: 4px 8px; font-size: var(--font-ui-smaller, 12px); font-variant-numeric: tabular-nums; text-align: start; }
 .organized-session-task { font-weight: 600; }
