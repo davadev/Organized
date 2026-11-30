@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The project picker's last rows can be reached with the keyboard up.** The earlier fix assumed the phone's viewport shrinks when the keyboard opens; in Obsidian it can stay full height, so the list still ran under the keyboard. Once the search has focus on a phone, the whole dialog now ends above the keyboard and scrolls as one piece, with the last project and Save at its end.
 - **A new day's note is ordered.** Tasks carried forward or scheduled into a new daily note came in at the end of their lists and stayed unsorted until you changed a priority. The note is now ordered by your sorting setting when it is filled (running tasks first, blocked and finished ones last). A note that arrived already holding its tasks, or one nothing was added to, is left as it is.
 - **A blocked reminder goes under its parent.** A reminder written before its parent was in the note (tomorrow's note made ahead, or the parent moved in by hand) stayed at the top of the list; the first check of that day now puts it under its parent. One already nested, or whose parent is not in the note, is left alone.
 - **The project picker stays above the keyboard.** On a phone the list kept its full height while the keyboard was open, so its last rows could not be scrolled into view. It now shrinks to the space the keyboard leaves.

@@ -106,6 +106,11 @@ describe("native task, date, source and project modals", () => {
     const empty = new ProjectPicker(h.app, [], [], save); empty.open(); const emptySearch = empty.contentEl.querySelector('input[type=search]') as HTMLInputElement;
     key(emptySearch, 'ArrowDown'); expect(document.activeElement).toBe(empty.contentEl.querySelector('button')); key(empty.contentEl.querySelector('button')!, 'ArrowUp'); expect(document.activeElement).toBe(emptySearch); key(emptySearch, 'Enter'); expect(empty.contentEl.querySelectorAll('input[type=checkbox]')).toHaveLength(0); empty.close();
   });
+  it("keeps the whole dialog short once the search has focus, so the keyboard cannot hide the last rows", () => {
+    const h = harness(); const modal = new ProjectPicker(h.app, ['Alpha.md'], [], async () => undefined); modal.open();
+    const search = modal.contentEl.querySelector('input[type=search]') as HTMLInputElement; modal.modalEl.removeClass('organized-keyboard-open');
+    search.dispatchEvent(new Event('focus')); expect(modal.modalEl.hasClass('organized-keyboard-open')).toBe(true);
+  });
   it("keeps the list above the on-screen keyboard and stops listening when closed", () => {
     const h = harness(); const listeners = new Map<string, () => void>();
     const viewport = { height: 400, offsetTop: 0, addEventListener: (t: string, f: () => void) => listeners.set(t, f), removeEventListener: (t: string) => listeners.delete(t) };
