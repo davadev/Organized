@@ -336,3 +336,29 @@ describe('the panel', () => {
     await owner.service.status(task.id, 'open'); view.tab = 'Task'; await view.render(); expect(view.contentEl.querySelector('.organized-prop-blocked')).toBeNull();
   });
 });
+
+describe('a blocked reminder and its parent in one note', () => {
+  it('goes under the parent when the parent came into the note after the reminder was written', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 10, 27, 12));
+    const h = harness(); const parent = await h.repo.create('Parent'); const child = await h.repo.create('Child'); const other = await h.repo.create('Other');
+    await h.repo.update(parent.id, t => ({ ...t, subtasks: ['[[Child]]'] })); await h.service.block(child.id, { ...SETUP, days: 1 });
+    // Tomorrow's note was made first, so the reminder was written with no parent; the parent is moved in by hand afterwards.
+    const note: any = await h.add(`Daily/${later(1)}.md`, ''); await h.service.onDailyCreated(note);
+    h.texts.set(note.path, `- [ ] Other <!--organized:${other.id}-->\n- [B] Child <!--organized:${child.id}-->\n- [ ] Parent <!--organized:${parent.id}-->`);
+    vi.setSystemTime(new Date(2026, 10, 28, 12)); await h.service.reconcile(note);
+    const lines = parseTasks(h.texts.get(note.path)!);
+    expect(lines.find(t => t.id === child.id)?.parent).toBe(lines.find(t => t.id === parent.id)?.line);
+    expect(lines.find(t => t.id === other.id)?.parent).toBeNull();
+  });
+  it('stays where it is when its parent is not in the note, and when the person nested it under another task', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 10, 28, 12));
+    const h = harness(); const parent = await h.repo.create('Parent'); const child = await h.repo.create('Child'); const other = await h.repo.create('Other');
+    await h.repo.update(parent.id, t => ({ ...t, subtasks: ['[[Child]]'] })); await h.service.block(child.id, { ...SETUP, days: 5 });
+    const alone: any = await h.add(`Daily/${today()}.md`, `- [B] Child <!--organized:${child.id}-->`); await h.service.reconcile(alone);
+    expect(h.texts.get(alone.path)).toBe(`- [B] Child <!--organized:${child.id}-->`);
+    // A blocked todo whose task has no parent at all is not touched either.
+    const lone = await h.repo.create('Lone'); await h.service.block(lone.id, { ...SETUP, days: 5 });
+    const text = `- [B] Lone <!--organized:${lone.id}--> \n- [B] Plain blocked todo`; const second: any = await h.add(`Daily/${later(1)}.md`, text);
+    vi.setSystemTime(new Date(2026, 10, 29, 12)); await h.service.reconcile(second); expect(h.texts.get(second.path)).toBe(text);
+  });
+});

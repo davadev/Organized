@@ -53,6 +53,7 @@ Real-device interaction cannot be certified by desktop emulation. Stable promoti
 - 121 behavioral/policy tests; all 13 shipped TypeScript files at 100% statements, branches, functions and lines.
 - Inline editing replaces the text popup for titles and task note sections. Tests cover Save/Cancel for both, actions rendered above the field, Description-first card order, legacy `## Information` migration, and the section helpers for read/write/loose content.
 - Todo conversion tests cover confirmation, cancellation, single/plural summaries, CRLF and indentation preservation, the no-todo notice, and refusal to convert a task note. The new command is registered as `convert-todos` and delegates through the serial queue.
+- The ScheduleModal scene also fails when the dialog or its content can scroll sideways at any width (it must only scroll up and down). Real-device check still needed: with the keyboard open, the project picker list scrolls to its last row.
 - The Chromium/WebKit matrix now includes the InlineEditor and ScheduleModal scenes. Checks assert the first card is Description with Sources below it, Save sits above the inline field without host overflow, and the shared modal host is top-aligned with visible actions.
 - Build, typed lint, CSS lint, dead-code checks and cloud lint parity passed. These remain shim-based checks, not live Obsidian or real-device certification.
 

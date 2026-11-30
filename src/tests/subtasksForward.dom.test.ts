@@ -71,7 +71,7 @@ describe("scheduling from the panel and auto-forward move the family too", () =>
   });
   it("auto-forwards a parent block once, with no conflict for the subtasks that came along", async () => {
     const f = await fixture(); const today: any = await f.add(`Daily/${localDate()}.md`, "");
-    await f.service.reconcile(today); expect(f.titles(today.path)).toEqual(["0_:Parent", "1_:Open", "2_:Grand", "1/:Running", "0_:Another"].filter(t => !t.includes("Another")));
+    await f.service.reconcile(today); expect(f.titles(today.path)).toEqual(["0_:Parent", "1/:Running", "1_:Open", "2_:Grand"]);
     expect(Notice.instances.some(n => String(n.message).includes("conflict"))).toBe(false);
   });
 });
