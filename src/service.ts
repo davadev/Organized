@@ -599,11 +599,13 @@ export class TaskService {
     for (const daily of this.daily.files().filter(d => d.date >= today)) {
       try {
         if (repeatsOn(task, daily.date)) await this.insert(daily.file, task, " ", true, changes);
-        else if (daily.date > today) {
+        else if (daily.date > today || rule === null) {
           // Only a copy nobody has touched goes; a ticked or edited one is the person's now.
           const text = await this.repo.readText(daily.file); const matches = parseTasks(text).filter(t => t.id === id && t.repeat);
-          if (matches.length === 1 && matches[0].marker === " ") await this.edit(daily.file, text, removeUnique(text, id, true), changes);
-          else if (matches.length > 1) skipped.push(daily.file.path);
+          if (daily.date > today && matches.length === 1 && matches[0].marker === " ") await this.edit(daily.file, text, removeUnique(text, id, true), changes);
+          else if (daily.date > today && matches.length > 1) skipped.push(daily.file.path);
+          // A copy that stays (today's, or one already ticked) no longer repeats: it keeps its text and status but loses the repeat comment, so it is an ordinary todo.
+          else if (matches.length) await this.edit(daily.file, text, matches.reduce((after, match) => replaceTask(after, match, { repeat: false }), text), changes);
         }
       } catch { skipped.push(daily.file.path); }
     }
