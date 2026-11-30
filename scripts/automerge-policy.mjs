@@ -65,7 +65,7 @@ for (const [path, entry] of Object.entries(headLock.packages)) {
   }
 }
 
-// GITHUB_TOKEN cannot read Dependabot alerts (HTTP 403), so "security" comes from the PR itself: Dependabot labels its security
+// Only the weekly sweep requests alert access. Here "security" comes from the PR itself: Dependabot labels its security
 // updates `security` and states the severity in the body. A security PR without a readable severity counts as `high`
 // (3 days of age, never the 0-day critical shortcut).
 const isSecurity = (pr.labels ?? []).some((l) => l.name === "security");
