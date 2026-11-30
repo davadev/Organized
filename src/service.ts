@@ -1,6 +1,6 @@
 import { inBatches } from "./batches";
 import { Notice, TFile } from "obsidian";
-import { descendants, duplicateRepeats, fixIndent, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortTasks, TaskLine, taskText } from "./codec";
+import { BLOCKED_MARKER, descendants, duplicateRepeats, fixIndent, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortAll, sortTasks, TaskLine, taskText } from "./codec";
 import { DailyNotes } from "./daily";
 import { addDays, validDate, BlockedKind, BlockedMode, localDate, makeId, markerOf, MAX_DAYS, MAX_PLANNED_SESSIONS, MAX_WORK_SESSIONS, Movement, nextDate, path, PRIORITIES, Priority, setStatus, startPlanned, Status, Task, taskFrom, WorkSession } from "./model";
 import { blockAt, claimHolds, dueStarts, dueStops, plannable } from "./planning";
@@ -541,6 +541,14 @@ export class TaskService {
   private async resortAfter(file: TFile, task: Task, changes?: Change[]): Promise<void> {
     if (this.repo.settings().sortScope === "none") return; await this.resort(file, task, changes).catch(() => undefined);
   }
+  /** Orders a daily note that was just filled (new note, carried tasks): the todos came in at the end of their sections, and nothing else would order them. Never fails the fill; not written when already in order. */
+  private async resortNote(file: TFile, changes?: Change[]): Promise<void> {
+    const scope = this.repo.settings().sortScope; if (scope === "none") return;
+    try {
+      const text = await this.repo.readText(file); const priorities = new Map((await this.repo.list()).map(t => [t.id, t.priority]));
+      const after = sortAll(text, scope, priorities); if (after !== text) await this.edit(file, text, after, changes);
+    } catch { /* The todos are in; they stay in the order they came in. */ }
+  }
   /** Makes the task repeat by `rule`, or stops it with `null`. Daily notes from today on get (or lose) their copy to match; today's copy and every earlier one stay. */
   async recurrence(id: string, rule: Rule | null, context?: Context, times?: ClockSpan[], end: string | null = null): Promise<void> {
     const today = localDate(); const changes: Change[] = []; const skipped: string[] = [];
@@ -635,6 +643,7 @@ export class TaskService {
   async onDailyCreated(file: TFile, carry = true): Promise<void> {
     const date = this.daily.date(file.path); if (!date || date < localDate()) return;
     const tasks = await this.repo.list(); const due = tasks.filter(t => repeatsOn(t, date)); let failed: Task[] = []; let reason = "";
+    const start = await this.repo.readText(file);
     // Tasks scheduled for the day get their todo now: a later day's note is not made ahead of time (see `dayNote`). Parents go first, so a subtask can go under its parent.
     const scheduled = tasks.filter(t => !t.recurring && (t.status === "open" || t.status === "in_progress") && t.scheduled_dates.includes(date));
     const parents = new Map<string, string | null>(); for (const task of scheduled) parents.set(task.id, (await this.repo.parentOf(task.id))?.id ?? null);
@@ -648,6 +657,8 @@ export class TaskService {
     // On today's new note, carry open parents first; then a due blocked child can be inserted beneath them.
     if (carry && date === localDate() && this.repo.settings().autoForward) await this.reconcile(file);
     else await this.resurface(file, date, tasks);
+    // Only a note this fill wrote to: one that arrived already holding its tasks is the person's, and stays as it is.
+    if ((await this.repo.readText(file)) !== start) await this.resortNote(file);
     this.changed();
     if (failed.length) throw new Error(`${plural(failed.length, failed.every(t => t.recurring) ? "recurring task" : "task")} (${failed.map(t => t.title).join(", ")}) could not be added to ${file.path}: ${reason}`);
   }
@@ -742,19 +753,22 @@ export class TaskService {
         carried.add(task.id);
       } catch { skipped++; }
     }
-    // A future note may already hold a blocked child before its open parent is carried into that day.
-    for (const id of carried) {
-      for (const child of await this.repo.subtasksOf(await this.repo.read(id))) {
-        if (child.status !== "blocked") continue;
-        const text = await this.repo.readText(file);
-        if (!parseTasks(text).some(line => line.id === child.id && line.marker === "B")) continue;
-        const nested = nestUnder(text, child.id, id, false, await this.repo.indentUnit());
-        if (nested !== null) await this.edit(file, text, nested, changes);
-      }
-    }
+    // A reminder may sit at the top of the note (written before its parent was there, or its parent was moved in by hand): it goes under its parent when the note has it.
+    await this.nestBlocked(file, changes);
+    if (carried.size) await this.resortNote(file, changes);
     this.reconciled = today;
     await resurface();
     if (changes.length || skipped) this.summarize(changes, "Unfinished tasks carried to today", skipped ? `${skipped} conflict${skipped === 1 ? "" : "s"} skipped · previous line preserved.` : "");
+  }
+  /** Moves a blocked todo that is at the top of `file` under its parent's todo when the note has the parent once. A todo already nested anywhere is left, as is one whose parent is not in the note. */
+  private async nestBlocked(file: TFile, changes: Change[]): Promise<void> {
+    const unit = await this.repo.indentUnit();
+    for (const line of parseTasks(await this.repo.readText(file))) {
+      if (!line.id || line.marker !== BLOCKED_MARKER || line.parent !== null) continue;
+      const parent = await this.repo.parentOf(line.id); if (!parent) continue;
+      const text = await this.repo.readText(file); const nested = nestUnder(text, line.id, parent.id, false, unit);
+      if (nested !== null) await this.edit(file, text, nested, changes);
+    }
   }
   private async cleanupExpiredTasks(days: number, now: number): Promise<void> {
     const detail = this.repo.settings().retentionDetail; let removed = 0; const failed: string[] = [];

@@ -318,3 +318,11 @@ export function sortTasks(text: string, line: number, scope: Settings["sortScope
   for (let i = group.length - 1; i >= 0; i--) lines.splice(group[i].line, endOfBlock(group[i]) - group[i].line, ...blocks[i]);
   return lines.join(newline);
 }
+/** Orders every list of a note the way `sortTasks` orders the one holding a changed todo, for a note that was filled with several todos at once. `first` has no meaning for a whole note, so it orders by list. */
+export function sortAll(text: string, scope: Settings["sortScope"], priorities: Map<string, Priority>): string {
+  if (scope === "none") return text;
+  let result = text;
+  // Re-read after each list: ordering one list moves its lines, never the lines of another; ordering a list twice changes nothing.
+  for (let i = 0; i < parseTasks(result).length; i++) { const task = parseTasks(result)[i]; result = sortTasks(result, task.line, scope === "first" ? "list" : scope, priorities); }
+  return result;
+}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A new day's note is ordered.** Tasks carried forward or scheduled into a new daily note came in at the end of their lists and stayed unsorted until you changed a priority. The note is now ordered by your sorting setting when it is filled (running tasks first, blocked and finished ones last). A note that arrived already holding its tasks, or one nothing was added to, is left as it is.
+- **A blocked reminder goes under its parent.** A reminder written before its parent was in the note (tomorrow's note made ahead, or the parent moved in by hand) stayed at the top of the list; the first check of that day now puts it under its parent. One already nested, or whose parent is not in the note, is left alone.
+- **The project picker stays above the keyboard.** On a phone the list kept its full height while the keyboard was open, so its last rows could not be scrolled into view. It now shrinks to the space the keyboard leaves.
+- **The Schedule dialog only scrolls up and down.** A date or time field a little too wide made the whole dialog pan sideways on a phone; sideways scrolling is off in the Organized dialogs.
 - **Blocked reminders retry after a busy daily note.** If a note could not be written on the first check, opening it again that day tries the reminder again without duplicating ones already placed. An open parent and its blocked child stay together, even when tomorrow's note was made ahead of time.
 - **A rejected plan leaves a blocked task blocked.** A schedule with too many days or an edit to a missing planned block no longer clears its blocked status and reminder date before the save succeeds.
 - **Blocked subtasks return under their parent when both are due.** A reminder whose title sorted before its parent was written first and showed up as a separate top-level todo instead of beneath the parent; due parents now go first.

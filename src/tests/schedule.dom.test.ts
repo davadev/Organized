@@ -141,12 +141,12 @@ describe('saving a schedule, the rarer paths', () => {
     await add(note(8), `- [ ] Big <!--organized:${parent.id}-->`); await repo.update(task.id, t => ({ ...t, scheduled_dates: [day(5)] }));
     await service.addPlanned(task.id, block(8, 9, 10)); expect(texts.get(note(8))).toMatch(/- \[ \] Big .*\n\s+- \[ \] Small/);
   });
-  it('a new note gets scheduled parents before their subtasks, today with their own marker; one that cannot be written is named', async () => {
+  it('a new note gets scheduled parents before their subtasks, today with their own marker, the running one first; one that cannot be written is named', async () => {
     const { service, repo, add, texts, note } = await fixture(); const parent = await repo.create('Mother'); const child = await repo.create('Daughter'); const grand = await repo.create('Grandchild');
     await repo.update(parent.id, t => ({ ...t, subtasks: ['[[Daughter]]'], scheduled_dates: [day(4)], status: 'in_progress' })); await repo.update(child.id, t => ({ ...t, subtasks: ['[[Grandchild]]'], scheduled_dates: [day(4)] })); await repo.update(grand.id, t => ({ ...t, scheduled_dates: [day(4)] }));
     const gym = await repo.create('Gym'); await service.recurrence(gym.id, parseRule('daily'));
     const today: any = await add(note(4), ''); await service.onDailyCreated(today);
-    expect(parseTasks(texts.get(note(4))!).map(l => [l.marker, l.title, l.parent === null ? null : parseTasks(texts.get(note(4))!).find(p => p.line === l.parent)!.title])).toEqual([[' ', 'Gym', null], ['/', 'Mother', null], [' ', 'Daughter', 'Mother'], [' ', 'Grandchild', 'Daughter']]);
+    expect(parseTasks(texts.get(note(4))!).map(l => [l.marker, l.title, l.parent === null ? null : parseTasks(texts.get(note(4))!).find(p => p.line === l.parent)!.title])).toEqual([['/', 'Mother', null], [' ', 'Daughter', 'Mother'], [' ', 'Grandchild', 'Daughter'], [' ', 'Gym', null]]);
     const lone = await repo.create('Lone'); await repo.update(lone.id, t => ({ ...t, scheduled_dates: [day(6)] })); const later: any = await add(note(6), '');
     vi.spyOn(service, 'insert').mockRejectedValue(new Error('busy')); await expect(service.onDailyCreated(later)).rejects.toThrow('2 tasks (Gym, Lone) could not be added');
   });
