@@ -52,6 +52,20 @@ describe('plugin lifecycle and user-only editor actions', () => {
       plugin.refreshSoon(); (plugin as any).loaded = false; await vi.advanceTimersByTimeAsync(1000); expect(refresh).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
   });
+  it('does not rebuild the editor widgets for the autosave of the note being typed in, but does for any other change', async () => {
+    vi.useFakeTimers(); try {
+      const { h, plugin } = await loaded(); h.layout[0](); const refresh = vi.spyOn(plugin, 'refresh').mockImplementation(() => undefined);
+      const today: any = await h.add(`Daily/${localDate()}.md`, 'typing'); h.setActive(today); await vi.advanceTimersByTimeAsync(1000); refresh.mockClear();
+      h.events.modify[0](today); await vi.advanceTimersByTimeAsync(500); expect(refresh).toHaveBeenLastCalledWith(false);
+      // A task note changed in the same burst still redraws the editors.
+      const task = await plugin.repo.create('Edited'); h.events.modify[0](today); h.events.modify[0](plugin.repo.taskFile(task.id)); await vi.advanceTimersByTimeAsync(500); expect(refresh).toHaveBeenLastCalledWith(true);
+    } finally { vi.useRealTimers(); }
+  });
+  it('a panel-only redraw leaves the editors and their widgets alone', async () => {
+    const { h, plugin } = await loaded(); const file: any = await h.add('Note.md', '- [ ] ordinary'); const editor: any = h.setActive(file); editor.cm = { dispatch: vi.fn() };
+    const revision = plugin.revision; plugin.refresh(false); expect(plugin.revision).toBe(revision); expect(editor.cm.dispatch).not.toHaveBeenCalled();
+    plugin.refresh(); expect(plugin.revision).toBe(revision + 1); expect(editor.cm.dispatch).toHaveBeenCalledTimes(1);
+  });
   it('connects safety notices, section prompts, reading processors and CM refresh to the registered host', async () => {
     const { h, plugin, stub } = await loaded();
     plugin.safety.notify('Backup available'); expect(Notice.instances.at(-1)?.message).toBe('Backup available');

@@ -102,9 +102,9 @@ export default class Organized extends Plugin {
         // Registration happens AFTER Obsidian's initial existing-file create events.
         this.registerEvent(this.app.vault.on("create", file => { if (file instanceof TFile) { void this.repo.track(file); if (this.role === "main") void this.fillNew(file); else this.explainNoFill(file); void this.service.index(file).catch(report); } }));
         this.registerEvent(this.app.vault.on("modify", file => { if (file instanceof TFile) {
-          void this.repo.track(file); const id = this.selectedTaskId; const wasReference = this.service.hasReference(id, file.path);
+          void this.repo.track(file); const id = this.selectedTaskId; const typing = this.activeEditor()?.file.path === file.path && !file.path.startsWith(`${this.settings.taskFolder}/`); const wasReference = this.service.hasReference(id, file.path);
           void this.service.index(file).then(() => {
-            if (file.path.startsWith(`${this.settings.taskFolder}/`) || this.service.daily.date(file.path) === localDate() || wasReference || this.service.hasReference(id, file.path)) this.refreshSoon();
+            if (file.path.startsWith(`${this.settings.taskFolder}/`) || this.service.daily.date(file.path) === localDate() || wasReference || this.service.hasReference(id, file.path)) this.refreshSoon(!typing);
           }).catch(report);
         } }));
         this.registerEvent(this.app.vault.on("rename", (file, oldPath) => { this.service.forget(oldPath); if (file instanceof TFile) { this.repo.moved(oldPath, file); void this.service.index(file).then(() => this.refresh()).catch(report); if (this.safety.writable && this.repo.convertedTo(oldPath).length) void this.runQuiet(() => this.service.followRename(oldPath, file.path)); if (this.safety.writable && this.repo.isProjectNote(file)) { this.remapKnownProjects([{ from: oldPath, to: file.path }]); void this.runQuiet(() => this.service.followProjectRename(oldPath, file.path)); } } }));
@@ -399,16 +399,19 @@ export default class Organized extends Plugin {
   }
   private refreshTimer: number | null = null;
   /** Autosaves of the note being typed in arrive every second or two; the panel is redrawn for them at most about twice a second, not once per save. */
-  refreshSoon(): void {
+  private refreshEditorsToo = false;
+  /** `editors` false: only the panel is redrawn. The autosave of the note being typed in changes no task, and rebuilding the todos' property widgets under the cursor (they come back empty, then fill in) makes the note jump. */
+  refreshSoon(editors = true): void {
+    this.refreshEditorsToo ||= editors;
     if (this.refreshTimer !== null) return;
-    this.refreshTimer = window.setTimeout(() => { this.refreshTimer = null; if (this.loaded) this.refresh(); }, 400);
+    this.refreshTimer = window.setTimeout(() => { this.refreshTimer = null; const withEditors = this.refreshEditorsToo; this.refreshEditorsToo = false; if (this.loaded) this.refresh(withEditors); }, 400);
   }
-  refresh(): void {
-    this.revision++;
+  refresh(editors = true): void {
+    if (editors) this.revision++;
     for (const listener of this.projectionListeners) listener();
     this.eachView(view => { void view.render().catch(report); });
     // Every open note, not just the focused one: the settings dialog has focus when a display option is switched.
-    for (const cm of this.editorViews()) refreshEditor(cm);
+    if (editors) for (const cm of this.editorViews()) refreshEditor(cm);
   }
   private editorViews(): Set<EditorView> {
     // One isolated bridge: Obsidian intentionally omits CM6 from Editor's
