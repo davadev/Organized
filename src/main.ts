@@ -121,8 +121,8 @@ export default class Organized extends Plugin {
       this.app.workspace.onLayoutReady(() => {
         if (!this.loaded) return;
         this.planningTick(); this.registerInterval(window.setInterval(() => this.planningTick(), PLANNING_TICK_MS));
-        this.registerDomEvent(document, "visibilitychange", () => { if (!document.hidden) { this.planningTick(); this.newDay(); this.refreshAfterMidnight(); } });
-        this.registerDomEvent(document, "pointerdown", event => { if (event.target instanceof Element && event.target.matches("input.task-list-item-checkbox")) this.checkboxPressedAt = Date.now(); }, true);
+        this.registerDomEvent(activeDocument, "visibilitychange", () => { if (!activeDocument.hidden) { this.planningTick(); this.newDay(); this.refreshAfterMidnight(); } });
+        this.registerDomEvent(activeDocument, "pointerdown", event => { if ((event.target as Partial<Element> | null)?.matches?.("input.task-list-item-checkbox")) this.checkboxPressedAt = Date.now(); }, true);
       });
       this.registerInterval(window.setTimeout(() => { void writeCrashState(adapter, crashPath, DEFAULT_CRASH_STATE); }, 30000));
     } catch (error) { report(error); throw error; }

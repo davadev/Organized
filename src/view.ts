@@ -84,7 +84,7 @@ export class OrganizedInspectorView extends ItemView {
   /** Puts away the note's keyboard while the panel is showing on a phone; an input in a dialog or in the panel itself is left alone. */
   dismissKeyboard(): void {
     const doc = this.contentEl.doc; if (!doc.body.hasClass("is-phone") || !this.contentEl.isShown()) return;
-    const active = doc.activeElement; if (active instanceof HTMLElement && active.closest(".cm-editor") && !this.contentEl.contains(active)) active.blur();
+    const active = doc.activeElement as HTMLElement | null; if (active?.closest(".cm-editor") && !this.contentEl.contains(active)) active.blur();
   }
   onClose(): Promise<void> { this.renderId++; this.removeChild(this.markdown); this.contentEl.empty(); return Promise.resolve(); }
   async render(): Promise<void> {
@@ -591,7 +591,7 @@ export class OrganizedInspectorView extends ItemView {
     const timeline = this.section(host, "Time", blocks.length);
     const timeHead = timeline.querySelector<HTMLElement>(".organized-section-head")!;
     const addTime = this.iconButton(timeHead, "Add time worked", "plus", () => this.addTime(date)); addTime.addClass("organized-head-action"); timeHead.insertBefore(addTime, timeHead.querySelector(".organized-count"));
-    if (!blocks.length) timeline.createDiv({ cls: "organized-empty", text: "No time tracked or planned this day. Set a task In Progress to record it, or tap the grid to plan a block." });
+    if (!blocks.length) timeline.createDiv({ cls: "organized-empty", text: "No time tracked or planned this day. Set a task in progress to record it, or tap the grid to plan a block." });
     const [from, to] = hourRange(blocks); const span = (to - from) * 60;
     const grid = timeline.createDiv({ cls: "organized-day-grid" }); grid.setCssProps({ "--organized-hours": String(to - from) });
     // A tap on an empty spot plans an hour there (snapped to a quarter); a tap on a block is that block's own.
@@ -782,7 +782,7 @@ export class OrganizedInspectorView extends ItemView {
     if (generation !== this.renderId) return;
     const favorites = tasks.filter(t => t.starred && t.status !== "canceled");
     const section = this.section(host, "Favorites", favorites.length);
-    if (!favorites.length) section.createDiv({ cls: "organized-empty", text: "No favorites yet. Use [*] on a task or star it in the Task tab." });
+    if (!favorites.length) section.createDiv({ cls: "organized-empty", text: "No favorites yet. Use [*] on a task or star it in the task tab." });
     for (const task of favorites) this.taskRow(section, task, () => this.chooseTask(task, "Favorites"));
   }
   /** Draws a long list a page at a time: the first rows, then one button that shows the rest. */

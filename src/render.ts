@@ -57,7 +57,7 @@ function watchWrap(host: HTMLElement, component: Component): void {
   const check = () => {
     const line = host.closest<HTMLElement>(".cm-line, li"); if (!line) return;
     host.classList.remove("organized-wrapped");
-    const text = document.createRange(); text.setStart(line, 0); text.setEndBefore(host);
+    const text = host.doc.createRange(); text.setStart(line, 0); text.setEndBefore(host);
     const above = text.getBoundingClientRect();
     // No text before the symbols means nothing to wrap under.
     host.classList.toggle("organized-wrapped", above.height > 0 && host.getBoundingClientRect().top >= above.bottom - 1);

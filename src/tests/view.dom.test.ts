@@ -218,7 +218,7 @@ describe('compact calendar and contextual task inspector', () => {
     const staleFailure = view.render(); await flush(); await view.render(); rejectTask(Error('removed')); await staleFailure;
   });
   it('renders empty project sections and deletes the selected task after confirmation', async () => {
-    const { owner, view, repo } = await fixture(); owner.settings.hideClosedProjects = false; view.tab = 'Favorites'; await view.render(); expect(view.contentEl.querySelector('.organized-empty')?.textContent).toBe('No favorites yet. Use [*] on a task or star it in the Task tab.'); view.tab = 'Projects'; await view.render();
+    const { owner, view, repo } = await fixture(); owner.settings.hideClosedProjects = false; view.tab = 'Favorites'; await view.render(); expect(view.contentEl.querySelector('.organized-empty')?.textContent).toBe('No favorites yet. Use [*] on a task or star it in the task tab.'); view.tab = 'Projects'; await view.render();
     expect(Array.from(view.contentEl.querySelectorAll('.organized-empty')).map(el => el.textContent)).toEqual([
       'No project links yet. Use [j] on a task to link its project or topic note.',
       'No canceled tasks.',

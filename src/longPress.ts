@@ -78,7 +78,7 @@ export function longPressMenu(owner: Organized): Extension {
     private readonly stop: () => void;
     constructor(readonly view: EditorView) {
       this.stop = watchLongPress(view.dom, event => {
-        const box = event.target instanceof Element ? event.target.closest(TARGET) : null;
+        const box = (event.target as Partial<Element> | null)?.closest?.(TARGET) ?? null;
         // A task list inside a rendered description is not the todo line it hangs under.
         return box?.closest(".organized-projection") ? null : box;
       }, (box, at, hold) => this.open(box, at, hold));
