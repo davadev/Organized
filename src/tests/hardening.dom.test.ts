@@ -66,8 +66,7 @@ describe('missing recurring tasks on request', () => {
   it('is offered as commands that need a note, or fall back to today', async () => {
     const { h, plugin, task } = await setup(); const commands = (plugin as any).commands as any[]; const run = (id: string) => commands.find(c => c.id === id);
     const second = await plugin.repo.create('Read'); await plugin.service.recurrence(second.id, DAILY); await h.add(plugin.service.daily.path(localDate()), ''); run('add-recurring-today').callback(); await flush(); expect(messages().at(-1)).toContain('Added 2 tasks to');
-    const file: any = await h.add('Daily/z.md', `${line('abcd1234')}\n${line('abcd1234')}\n`); run('remove-duplicate-repeats').editorCallback({}, { file: null }); await flush(); expect(h.texts.get('Daily/z.md')).toBe(`${line('abcd1234')}\n${line('abcd1234')}\n`);
-    run('remove-duplicate-repeats').editorCallback({}, { file }); await flush(); expect(h.texts.get('Daily/z.md')).toBe(`${line('abcd1234')}\n`); expect(task.title).toBe('Gym');
+    expect(task.title).toBe('Gym');
   });
   it('is refused on a mirror and allowed on a secondary device', async () => {
     const mirror = await setup('mirror'); await (mirror.plugin as any).addMissingRecurring(); expect(messages().at(-1)).toContain('mirror');

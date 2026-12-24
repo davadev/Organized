@@ -130,7 +130,7 @@ describe('the rebuild on a vault', () => {
 describe('the command', () => {
   it('asks first, rebuilds, says what it did, and reports what it left', async () => {
     const { h, plugin } = await loaded(); const task = await h.repo.create('One'); await h.service.projects(task.id, ['P/Site.md', 'P/Gone.md', 'P/Third.md']); const last = () => said(Notice.instances.at(-1)!);
-    const run = (plugin as any).commands.find((c: any) => c.id === 'rebuild-projects').callback as () => void; const ask = vi.spyOn(plugin, 'confirm').mockResolvedValue(false);
+    const run = () => { void plugin.rebuildProjects(); }; const ask = vi.spyOn(plugin, 'confirm').mockResolvedValue(false);
     const messy = `${h.texts.get('P/Site.md')!}\n- [ ] One <!--organized:${task.id}-->\n`; h.texts.set('P/Site.md', messy); run(); await flush(); expect(ask).toHaveBeenCalledOnce(); expect(h.texts.get('P/Site.md')).toBe(messy);
     ask.mockResolvedValue(true); await plugin.rebuildProjects(); expect(last()).toContain('note-backups'); expect(parseTasks(h.texts.get('P/Site.md')!)).toHaveLength(1);
     await plugin.rebuildProjects(); expect(last()).toContain('already matches');

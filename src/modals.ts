@@ -69,6 +69,17 @@ export class PriorityPicker extends SuggestModal<Priority> {
   /** Obsidian closes the list before it reports the choice, so whether there was one is only known a moment later. */
   onClose(): void { super.onClose(); window.setTimeout(() => { if (!this.chosen) this.cancelled?.(); }, 0); }
 }
+/** One thing the repair command can put right, and when it helps. */
+export interface Repair { title: string; text: string; run: () => Promise<unknown> }
+/** The repairs in one list, so each does not need a command of its own. */
+export class RepairPicker extends SuggestModal<Repair> {
+  constructor(app: App, readonly repairs: Repair[]) { super(app); decorate(this); this.setPlaceholder("Choose what to repair"); }
+  getSuggestions(query: string): Repair[] { const q = query.trim().toLowerCase(); return this.repairs.filter(r => `${r.title} ${r.text}`.toLowerCase().includes(q)); }
+  renderSuggestion(value: Repair, el: HTMLElement): void {
+    el.addClass("organized-suggestion"); el.createDiv({ cls: "organized-suggestion-title", text: value.title }); el.createDiv({ cls: "organized-suggestion-meta", text: value.text });
+  }
+  onChooseSuggestion(value: Repair): void { void value.run().catch(report); }
+}
 const REPEAT_UNITS: [Unit, string][] = [["day", "days"], ["week", "weeks"], ["month", "months"], ["year", "years"]];
 const PRESET_NAMES = { day: "Daily", weekdays: "Weekdays", week: "Weekly", month: "Monthly", year: "Yearly" };
 const WEEKDAY_LETTERS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

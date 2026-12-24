@@ -74,8 +74,8 @@ describe("the one-time migration at startup and the command", () => {
     h.raw.fileManager.renameFile.mockImplementationOnce(async () => { throw new Error("refused"); }); Notice.instances.length = 0;
     await plugin.migrateTaskNoteNames(); const notice = Notice.instances.find(n => messageOf(n).includes("Task notes renamed"))!; expect(messageOf(notice)).toContain("1 task note now carry"); expect(messageOf(notice)).toContain("1 could not be renamed and keep their id (Stubborn)");
     expect(plugin.settings.taskNoteNamesMigrated).toBe(true); expect(plugin.repo.taskFile(a.id)!.path).toBe(`Tasks/${a.id}.md`);
-    const command = (plugin as any).commands.find((c: any) => c.id === "rename-task-notes"); command.callback(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush();
+    const again = () => (plugin as any).repairs().find((r: any) => r.title.startsWith("Rename task notes")).run(); void again(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush();
     expect(plugin.repo.taskFile(a.id)!.path).toBe("Tasks/Stubborn.md"); expect(plugin.repo.taskFile(b.id)!.path).toBe("Tasks/Fine.md");
-    Notice.instances.length = 0; command.callback(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush(); expect(String(Notice.instances.at(-1)?.text)).toBe("Nothing to rename: Every task note already carries its title.");
+    Notice.instances.length = 0; void again(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush(); expect(String(Notice.instances.at(-1)?.text)).toBe("Nothing to rename: Every task note already carries its title.");
   });
 });

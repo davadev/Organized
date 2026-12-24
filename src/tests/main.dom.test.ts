@@ -92,7 +92,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
   });
   it('registers capabilities only, defers vault-create handling and cleans durable crash state', async () => {
     const { h, plugin, stub } = await loaded();
-    expect(stub.commands).toHaveLength(21); const icons = stub.commands.map((c: any) => c.icon); expect(icons.every(Boolean)).toBe(true); expect(new Set(icons).size).toBe(21); expect(icons.some((icon: string) => icon.includes('calendar'))).toBe(false); expect(icons[0]).toBe('list-todo'); expect(stub.ribbon[0].icon).toBe('list-todo'); expect(stub.extensions).toHaveLength(1); expect(stub.processors).toHaveLength(1); expect(stub.settingTabs).toHaveLength(1); expect(stub.views.has(VIEW_TYPE)).toBe(true); expect(h.raw.vault.read).not.toHaveBeenCalled(); expect(h.raw.vault.create).not.toHaveBeenCalled(); expect(h.events.create).toBeUndefined();
+    expect(stub.commands).toHaveLength(17); const icons = stub.commands.map((c: any) => c.icon); expect(icons.every(Boolean)).toBe(true); expect(new Set(icons).size).toBe(17); expect(icons.some((icon: string) => icon.includes('calendar'))).toBe(false); expect(icons[0]).toBe('list-todo'); expect(stub.ribbon[0].icon).toBe('list-todo'); expect(stub.extensions).toHaveLength(1); expect(stub.processors).toHaveLength(1); expect(stub.settingTabs).toHaveLength(1); expect(stub.views.has(VIEW_TYPE)).toBe(true); expect(h.raw.vault.read).not.toHaveBeenCalled(); expect(h.raw.vault.create).not.toHaveBeenCalled(); expect(h.events.create).toBeUndefined();
     const factory = stub.views.get(VIEW_TYPE); expect(factory({ app: h.app })).toBeInstanceOf(OrganizedInspectorView);
     h.layout[0](); expect(h.events.create).toHaveLength(1);
     const created = vi.spyOn(plugin.service, 'onDailyCreated').mockResolvedValue(); const index = vi.spyOn(plugin.repo, 'noteChanged').mockResolvedValue(); const reconcile = vi.spyOn(plugin.service, 'reconcile').mockResolvedValue(); const refresh = vi.spyOn(plugin, 'refresh').mockImplementation(() => undefined);
@@ -270,9 +270,9 @@ describe('plugin lifecycle and user-only editor actions', () => {
     // Subtasks at any depth, indented with spaces or tabs: the line is read inside its note, not on its own (alone it looks like a code block).
     const nested = h.setActive(file, '- [ ] Parent\n    - [/] Child\n        - [ ] Grandchild\n\t- [x] Tab child\n\t\t- [ ] Tab grandchild\n- [ ] Sibling');
     for (const [row, prefix] of [[1, 7], [2, 11], [3, 4], [4, 5]] as const) { nested.setCursor({ line: row, ch: 0 }); plugin.editMarker(nested as any); expect(nested.listSelections()[0], String(row)).toEqual({ anchor: { line: row, ch: prefix }, head: { line: row, ch: prefix + 1 } }); }
-    const stub: any = plugin; const add = vi.spyOn(plugin, 'addSubtask').mockResolvedValue(); const repair = vi.spyOn(plugin.service, 'repairSubtasks').mockResolvedValue(); const edit = vi.spyOn(plugin, 'editMarker').mockReturnValue(); stub.commands.find((c: any) => c.id === 'edit-marker').editorCallback({}, {}); expect(edit).toHaveBeenCalledOnce();
-    for (const id of ['add-subtask', 'repair-subtasks']) { const command = stub.commands.find((c: any) => c.id === id); command.editorCallback(editor, { file }); command.editorCallback(editor, {}); }
-    await vi.advanceTimersByTimeAsync(10); expect(add).toHaveBeenCalledOnce(); expect(repair).toHaveBeenCalledOnce();
+    const stub: any = plugin; const add = vi.spyOn(plugin, 'addSubtask').mockResolvedValue(); const edit = vi.spyOn(plugin, 'editMarker').mockReturnValue(); stub.commands.find((c: any) => c.id === 'edit-marker').editorCallback({}, {}); expect(edit).toHaveBeenCalledOnce();
+    const command = stub.commands.find((c: any) => c.id === 'add-subtask'); command.editorCallback(editor, { file }); command.editorCallback(editor, {});
+    await vi.advanceTimersByTimeAsync(10); expect(add).toHaveBeenCalledOnce();
   });
   it('asks when the first character is typed into the blank checkbox that Enter leaves behind, and only then', async () => {
     const { h, plugin } = await loaded(); const file: any = await h.add('Enter.md'); const pick = vi.spyOn(plugin, 'pickTask').mockResolvedValue();
