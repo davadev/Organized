@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **See what each project task is waiting for.** In the Projects tab a task shows a repeat symbol with its rule, a calendar with its day, or *Today* when it is in today's note. A day that has passed is red, and a task with none of these says **No date** in orange, so forgotten tasks stand out from ones that simply repeat.
+- **Project settings sit with the project.** Choose a project in the Projects tab to see its colour, its budgets and its note in one row. *All projects* shows only the tasks, without the two folded lists of every project.
+- **Rebuild muddled project notes.** The new command *Rebuild project notes from their tasks…* writes the note of every project that has an open task afresh from the tasks linked to it, and creates missing notes. Color, budgets and your own text stay, the old text is backed up, and Undo is offered.
 - **Closing the project picker keeps what you ticked.** On a phone, choosing Projects from the long-press menu, ticking a project and tapping outside the dialog dropped the choice and left `[j]` in the note, which Obsidian draws as a ticked box, so the todo looked done. Ticked projects are now saved however the dialog closes (a tap outside, Esc, Back or **Save links**).
 - **Paste a picture into a description in the side panel.** The panel's field ignored a picture on the clipboard, so you had to open the task note. It is now saved where Obsidian keeps your attachments and embedded at the cursor, as in a note. The Sources field takes pictures too.
 - **A shorter notice when tasks are carried to today.** It says how many tasks came along and names the first ones, instead of how many notes were updated, and offers Undo only when there is something to undo. On a phone Undo sits beside the text, so every Organized notice with Undo takes less room.

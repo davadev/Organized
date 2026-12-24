@@ -82,6 +82,7 @@ export default class Organized extends Plugin {
       this.addCommand({ id: "carry-left-behind", name: "Carry left-behind tasks to today", callback: () => { void this.carryLeftBehind(); } });
       this.addCommand({ id: "remove-duplicate-repeats", name: "Remove duplicate recurring lines in this note", editorCallback: (_editor, view) => { if (view.file) void this.removeDuplicates(view.file); } });
       this.addCommand({ id: "nest-subtasks", name: "Indent subtasks under their parents", callback: () => { void this.run(() => this.nestSubtasks(true)).catch(report); } });
+      this.addCommand({ id: "rebuild-projects", name: "Rebuild project notes from their tasks…", callback: () => { void this.rebuildProjects().catch(report); } });
       this.addCommand({ id: "retire-tasks", name: "Retire tasks…", callback: () => { this.retireTasks(); } });
       this.addCommand({ id: "rename-task-notes", name: "Rename task notes to their titles", callback: () => { void this.run(() => this.migrateTaskNoteNames(true)).catch(report); } });
       this.addCommand({ id: "show-onboarding", name: "Show onboarding card", callback: () => { this.showOnboarding(false); } });
@@ -272,6 +273,18 @@ export default class Organized extends Plugin {
     if (!result.changes.length && !result.failed.length) { if (again) new Notice("Every subtask is already indented under its parent."); return; }
     const notes = new Set(result.changes.map(c => c.file.path)).size;
     this.service.summarize(result.changes, "Subtasks indented", `${notes} note${notes === 1 ? "" : "s"} updated: subtasks now sit under their parents. The old text is saved in the plugin folder (note-backups).${result.failed.length ? ` ${result.failed.length} could not be updated and will be retried next start.` : ""}`);
+  }
+  /** On demand: write project notes afresh from the tasks linked to them, for notes a sync has muddled. */
+  async rebuildProjects(): Promise<void> {
+    if (!this.safety.writable) { new Notice("Organized is read-only right now, so project notes were not rebuilt."); return; }
+    if (!(await this.confirm("Every project with an open task gets its note rebuilt from the tasks linked to it: each task once, under its status. Missing project notes are created. Color, budgets and your own text stay. Tasks are not changed. Let your sync finish first, and run this on one device only.", "Rebuild project notes", "Rebuild"))) return;
+    await this.run(async () => {
+      const { changes, created, failed } = await this.service.rebuildProjects(files => this.safety.writeBackup("project-notes", files));
+      this.rememberProjects(created); const count = changes.length + created.length;
+      if (!count && !failed.length) { new Notice("Every project note already matches its tasks."); return; }
+      const left = failed.length ? ` Left as they were: ${failed.join(", ")}.` : "";
+      this.service.summarize(changes, "Project notes rebuilt", `${count} project note${count === 1 ? "" : "s"} rebuilt${created.length ? ` (${created.length} newly created)` : ""}.${changes.length ? " The old text is saved in the plugin folder (note-backups)." : ""}${left}`);
+    });
   }
   private remapKnownProjects(moved: { from: string; to: string }[]): void {
     const target = new Map(moved.map(m => [m.from, m.to]));

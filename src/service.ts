@@ -1,5 +1,6 @@
 import { inBatches } from "./batches";
 import { Notice, TFile } from "obsidian";
+import { rebuildProject } from "./projectNotes";
 import { BLOCKED_MARKER, descendants, duplicateRepeats, fixIndent, identicalCopies, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortAll, sortTasks, TaskLine, taskText } from "./codec";
 import { DailyNotes } from "./daily";
 import { addDays, validDate, BlockedKind, BlockedMode, localDate, makeId, markerOf, MAX_DAYS, MAX_PLANNED_SESSIONS, MAX_WORK_SESSIONS, Movement, nextDate, path, PRIORITIES, Priority, setStatus, startPlanned, Status, Task, taskFrom, WorkSession } from "./model";
@@ -1063,6 +1064,28 @@ export class TaskService {
     const changes: Change[] = []; const failed: string[] = [];
     for (const p of pending) { try { await this.edit(p.file, p.before, p.after, changes); } catch { failed.push(p.file.path); } }
     return { changes, failed, backupPath };
+  }
+  /**
+   * Writes the note of every project that still has an open task afresh from the tasks linked to it (see `rebuildProject`), creating notes that are missing. All notes are
+   * read, planned and backed up before any is written; one that cannot be rebuilt or written is left as it was.
+   */
+  async rebuildProjects(backup: (files: { path: string; before: string }[]) => Promise<string>): Promise<{ changes: Change[]; created: string[]; failed: string[] }> {
+    const tasks = await this.repo.list(); const unit = await this.repo.indentUnit(); const parents = new Map<string, string>();
+    for (const parent of tasks) for (const child of await this.repo.subtasksOf(parent)) if (!parents.has(child.id)) parents.set(child.id, parent.id);
+    const projects = new Set(tasks.filter(t => t.status !== "completed" && t.status !== "canceled").flatMap(t => t.projects));
+    const pending: { path: string; file: TFile | null; before: string; after: string }[] = []; const changes: Change[] = []; const created: string[] = []; const failed: string[] = [];
+    for (const project of projects) {
+      // A task that names a task note as its project must never have that note rewritten.
+      if (this.repo.isTaskRecord(project)) { failed.push(project); continue; }
+      const file = this.repo.file(project);
+      const rows = tasks.filter(t => t.projects.includes(project)).map(t => ({ id: t.id, marker: markerOf(t), title: t.title, section: projectSection(t), parent: parents.get(t.id) ?? null }));
+      try { const before = file ? await this.repo.readText(file) : ""; const after = rebuildProject(before, rows, unit); if (after !== before) pending.push({ path: project, file, before, after }); } catch { failed.push(project); }
+    }
+    const old = pending.filter(p => p.file); if (old.length) await backup(old.map(p => ({ path: p.path, before: p.before })));
+    for (const p of pending) {
+      try { if (p.file) await this.edit(p.file, p.before, p.after, changes); else { await this.repo.folders(p.path); await this.repo.app.vault.create(p.path, p.after); created.push(p.path); } } catch { failed.push(p.path); }
+    }
+    return { changes, created, failed };
   }
   /** Gives every project note that predates the project marker its frontmatter: linked ones, remembered ones and anything already in the project folder. */
   async markProjects(): Promise<number> {

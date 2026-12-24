@@ -69,6 +69,8 @@ export class OrganizedInspectorView extends ItemView {
   private doneToday = new Set<string>();
   /** Recurring tasks whose todo today is done or canceled: today's planned time is over for them (see `withDoneToday`). */
   private endedToday = new Set<string>();
+  /** Tasks with a todo in today's note that was not moved on from there. */
+  private inToday = new Set<string>();
   private markdown = this.addChild(new Component());
   constructor(leaf: WorkspaceLeaf, readonly owner: Organized) { super(leaf); }
   getViewType(): string { return VIEW_TYPE; }
@@ -161,7 +163,7 @@ export class OrganizedInspectorView extends ItemView {
   private async loadDoneToday(): Promise<void> {
     const note = this.owner.repo.file(this.owner.service.daily.path(localDate()));
     const lines = note ? parseTasks(await this.owner.repo.readText(note)).filter(t => t.id) : [];
-    this.doneToday = new Set(lines.filter(t => t.marker.toLowerCase() === "x").map(t => t.id!)); this.endedToday = new Set(lines.filter(t => t.marker.toLowerCase() === "x" || t.marker === "-").map(t => t.id!));
+    this.doneToday = new Set(lines.filter(t => t.marker.toLowerCase() === "x").map(t => t.id!)); this.inToday = new Set(lines.filter(t => t.marker !== ">" && t.marker !== "<").map(t => t.id!)); this.endedToday = new Set(lines.filter(t => t.marker.toLowerCase() === "x" || t.marker === "-").map(t => t.id!));
   }
   /** Today's occurrence of a recurring task, so changing status from the inspector targets only today. */
   /** The todo line a change from the panel should write to: the one the cursor is on when it is this task's, else today's occurrence of a recurring task. Another task's line is never used. */
@@ -172,7 +174,23 @@ export class OrganizedInspectorView extends ItemView {
   /** Tasks as planned time sees them: a recurring task done today is done with today's repeating time (the same rule as `applyPlanning`). */
   private withDoneToday(tasks: Task[]): Task[] { const today = localDate(); return tasks.map(t => t.recurring && this.endedToday.has(t.id) ? { ...t, recurrence_skips: [...t.recurrence_skips, today] } : t); }
   private shownStatus(task: Task): Task["status"] { return !task.recurring || task.status !== "open" ? task.status : this.doneToday.has(task.id) ? "completed" : task.time_tracking_started_at ? "in_progress" : "open"; }
-  private taskRow(host: HTMLElement, task: Task, action: () => Promise<unknown> | void): HTMLElement {
+  /** For the Projects tab: what brings the task up again (its repeat, its day, today's note), or that nothing does, so a forgotten task stands out from one that simply repeats. */
+  private whenOf(host: HTMLElement, task: Task): void {
+    const show = (kind: string, icon: string, label: string, text: string) => {
+      const el = host.createSpan({ cls: "organized-list-when", attr: { "data-when": kind, title: label } }); setIcon(el.createSpan({ cls: "organized-list-when-icon", attr: { role: "img", "aria-label": label } }), icon);
+      if (text) el.createSpan({ cls: "organized-list-date", text });
+    };
+    const active = task.status === "open" || task.status === "in_progress"; const today = this.inToday.has(task.id);
+    if (task.recurring) { const rule = ruleLabel(taskRule(task)); show("repeat", "repeat", `Repeats: ${rule}`, rule); }
+    if (task.scheduled) {
+      const past = active && !today && task.scheduled < localDate(); const more = task.scheduled_dates.length > 1 ? ` +${task.scheduled_dates.length - 1}` : "";
+      show(past ? "past" : "date", past ? "calendar-x" : "calendar", `${past ? "Was scheduled for" : "Scheduled for"} ${task.scheduled}${more}`, this.owner.settings.showScheduledDate ? `${task.scheduled}${more}` : "");
+    } else if (active && !task.recurring) {
+      if (today) show("today", "calendar-check", "In today's note, no date set", "Today");
+      else show("none", "calendar-off", "No date, no repeat and not in today's note", "No date");
+    }
+  }
+  private taskRow(host: HTMLElement, task: Task, action: () => Promise<unknown> | void, when = false): HTMLElement {
     const row = host.createDiv({ cls: "organized-list-card", attr: { "data-status": this.shownStatus(task) } }); 
     // A real button cannot contain links; this focusable card keeps both usable.
     const open = row.createDiv({ cls: "organized-list-open", attr: { role: "button", tabindex: "0" } });
@@ -189,13 +207,13 @@ export class OrganizedInspectorView extends ItemView {
     const shown = this.shownStatus(task); const doneToday = task.recurring && shown === "completed";
     const label = doneToday ? "done · today" : shown.replace(/_/g, " ");
     const status = head.createSpan({ cls: "organized-list-status", attr: { "data-status": shown, role: "img", "aria-label": label, title: label } }); setIcon(status, doneToday ? "calendar-check" : STATUS_ICONS[shown]);
-    if (task.priority !== "none" || (task.scheduled && this.owner.settings.showScheduledDate) || task.starred || task.status === "blocked") {
-      const meta = open.createDiv({ cls: "organized-list-meta" });
-      if (task.status === "blocked") meta.createSpan({ cls: "organized-list-date", text: task.blocked_next === null ? `${task.blocked_kind} · back soon` : `${task.blocked_kind} · back ${task.blocked_next}`, attr: { title: "Blocked: resurfaces in a daily note on this day" } });
-      if (task.priority !== "none") meta.createSpan({ cls: `organized-list-priority priority-${task.priority}`, text: task.priority });
-      if (task.scheduled && this.owner.settings.showScheduledDate) meta.createSpan({ cls: "organized-list-date", text: `${task.scheduled}${task.scheduled_dates.length > 1 ? ` +${task.scheduled_dates.length - 1}` : ""}` });
-      if (task.starred) { const star = meta.createSpan({ cls: "organized-list-star", attr: { "aria-label": "Favorite" } }); setIcon(star, "star"); }
-    }
+    const meta = createDiv({ cls: "organized-list-meta" });
+    if (when) this.whenOf(meta, task);
+    if (task.status === "blocked") meta.createSpan({ cls: "organized-list-date", text: task.blocked_next === null ? `${task.blocked_kind} · back soon` : `${task.blocked_kind} · back ${task.blocked_next}`, attr: { title: "Blocked: resurfaces in a daily note on this day" } });
+    if (task.priority !== "none") meta.createSpan({ cls: `organized-list-priority priority-${task.priority}`, text: task.priority });
+    if (!when && task.scheduled && this.owner.settings.showScheduledDate) meta.createSpan({ cls: "organized-list-date", text: `${task.scheduled}${task.scheduled_dates.length > 1 ? ` +${task.scheduled_dates.length - 1}` : ""}` });
+    if (task.starred) { const star = meta.createSpan({ cls: "organized-list-star", attr: { "aria-label": "Favorite" } }); setIcon(star, "star"); }
+    if (meta.hasChildNodes()) open.appendChild(meta);
     if (task.projects.length) {
       const chips = open.createDiv({ cls: "organized-chips" });
       for (const project of task.projects.slice(0, 2)) this.projectChip(chips, project);
@@ -295,28 +313,18 @@ export class OrganizedInspectorView extends ItemView {
     const color = this.owner.repo.taskColor(task); if (!color) return;
     el.setAttribute("data-project", ""); el.setCssProps({ "--organized-project-rgb": softTint(color) });
   }
-  /** One colour picker per project, folded away by default; the colour lives in the project note's frontmatter. */
-  private colorPickers(host: HTMLElement, projects: string[]): void {
-    const box = host.createEl("details", { cls: "organized-colors" }); box.createEl("summary", { text: "Project colors" });
-    for (const project of projects) {
-      const row = box.createDiv({ cls: "organized-color-row" }); const current = this.owner.repo.projectColor(project);
-      const swatch = row.createEl("label", { cls: "organized-color-swatch" }); swatch.setCssProps({ "--organized-swatch": current ?? "#808080" });
-      const input = swatch.createEl("input", { type: "color", cls: "organized-color-input", attr: { "aria-label": `Color of ${this.projectLabel(project)}` } }); input.value = current ?? "#808080";
-      input.addEventListener("input", () => swatch.setCssProps({ "--organized-swatch": input.value }));
-      row.createSpan({ cls: "organized-color-name", text: this.projectLabel(project) });
-      input.addEventListener("change", () => { void this.owner.run(() => this.owner.service.setProjectColor(project, input.value)); });
-      if (current) this.button(row, "Clear", () => this.owner.run(() => this.owner.service.setProjectColor(project, null))).addClass("organized-color-clear");
-    }
-  }
-  /** One row per project with its time budgets in words and a button to change them; the budgets live in the project note's frontmatter. */
-  private budgetEditors(host: HTMLElement, projects: string[]): void {
-    const box = host.createEl("details", { cls: "organized-colors" }); box.createEl("summary", { text: "Project budgets" });
-    for (const project of projects) {
-      const row = box.createDiv({ cls: "organized-budget-row" }); row.createSpan({ cls: "organized-budget-name", text: this.projectLabel(project) });
-      const budgets = this.owner.repo.projectBudgets(project);
-      const set = (Object.keys(BUDGET_KEYS) as BudgetPeriod[]).filter(period => budgets[period] !== null);
-      this.button(row, set.length ? "Edit budget" : "Set budget", () => new ProjectBudgetModal(this.app, this.projectLabel(project), budgets, next => this.owner.run(() => this.owner.service.setProjectBudgets(project, next))).open()).setAttribute("aria-label", `${set.length ? "Edit" : "Set"} budget of ${this.projectLabel(project)}`);
-    }
+  /** The chosen project's own settings in one row: its colour, its time budgets and its note, which is where the first two live (in the frontmatter). */
+  private projectSettings(host: HTMLElement, project: string, note: TFile): void {
+    const row = host.createDiv({ cls: "organized-project-settings" }); const name = this.projectLabel(project); const current = this.owner.repo.projectColor(project);
+    const field = row.createEl("label", { cls: "organized-color-field" });
+    const swatch = field.createSpan({ cls: "organized-color-swatch" }); swatch.setCssProps({ "--organized-swatch": current ?? "#808080" }); field.createSpan({ text: "Color" });
+    const input = swatch.createEl("input", { type: "color", cls: "organized-color-input", attr: { "aria-label": `Color of ${name}` } }); input.value = current ?? "#808080";
+    input.addEventListener("input", () => swatch.setCssProps({ "--organized-swatch": input.value }));
+    input.addEventListener("change", () => { void this.owner.run(() => this.owner.service.setProjectColor(project, input.value)); });
+    if (current) { const clear = this.button(row, "Clear", () => this.owner.run(() => this.owner.service.setProjectColor(project, null))); clear.addClass("organized-color-clear"); clear.setAttribute("aria-label", `Clear color of ${name}`); }
+    const budgets = this.owner.repo.projectBudgets(project); const word = this.budgeted(project) ? "Edit" : "Set";
+    this.button(row, `${word} budget`, () => new ProjectBudgetModal(this.app, name, budgets, next => this.owner.run(() => this.owner.service.setProjectBudgets(project, next))).open()).setAttribute("aria-label", `${word} budget of ${name}`);
+    this.button(row, "Open project note", () => this.app.workspace.getLeaf(false).openFile(note)).addClass("organized-note-link");
   }
   /** Priority, schedule, recurrence and linked projects as small icon-led pills in one wrapping row, instead of a titled card each. */
   private propertyStrip(details: HTMLElement, task: Task): void {
@@ -818,11 +826,10 @@ export class OrganizedInspectorView extends ItemView {
     picker.createEl("option", { text: "All projects", value: "" });
     for (const project of projects) picker.createEl("option", { text: this.projectLabel(project), value: project }); picker.value = this.selectedProject;
     picker.addEventListener("change", () => { this.selectedProject = picker.value; picker.blur(); void this.render().catch(report); });
-    if (projects.length) { this.colorPickers(projectSection, projects); this.budgetEditors(projectSection, projects); }
-    // The chosen project's budgets, so its time is seen without opening one of its tasks.
+    // Settings belong to one project, so they show only when one is chosen, with its budgets under them. A project whose note is gone has nowhere to keep them.
     if (this.selectedProject) {
       const bars = projectSection.createDiv({ cls: "organized-project-bars" }); const note = this.owner.repo.file(this.selectedProject);
-      if (note) this.button(bars, "Open project note", () => this.app.workspace.getLeaf(false).openFile(note)).addClass("organized-note-link");
+      if (note) this.projectSettings(bars, this.selectedProject, note);
       await this.projectBars(bars, [this.selectedProject]);
     }
     // The lists cover every task ever linked, so done and canceled ones are hidden unless asked for, and long lists stop at a page until expanded.
@@ -835,7 +842,7 @@ export class OrganizedInspectorView extends ItemView {
     // With a project chosen, its canceled tasks only; otherwise every canceled task, linked or not.
     const canceled = tasks.filter(t => t.status === "canceled" && (!this.selectedProject || t.projects.includes(this.selectedProject))); const hidden = linkedTasks.length - shown.length + (hide ? canceled.length : 0);
     if (!linkedTasks.length) projectSection.createDiv({ cls: "organized-empty", text: this.selectedProject ? `No tasks linked to ${this.projectLabel(this.selectedProject)}.` : "No project links yet. Use [j] on a task to link its project or topic note." });
-    this.limited(projectSection, shown, "projects", task => { this.taskRow(projectSection, task, () => choose(task)); });
+    this.limited(projectSection, shown, "projects", task => { this.taskRow(projectSection, task, () => choose(task), true); });
     if (hide && hidden) projectSection.createDiv({ cls: "organized-empty", text: `${hidden} done or canceled task${hidden === 1 ? "" : "s"} hidden.` });
     if (hide) return;
     const canceledSection = this.section(host, "Canceled", canceled.length);

@@ -125,14 +125,14 @@ That is all a todo costs until it needs more: a title and a status. No empty for
 
 <img src="resources/screenshots/projects-annotated.png" alt="The Projects tab: a project filter, project colours and task cards with their project chips." width="360">
 
-- **1** · Filter the tasks by project. With a project chosen, its budgets show under the filter, with *Open project note*. A todo you turn into a task inside a project note belongs to that project.
-- **2** · Give each project a colour; it follows the task everywhere (the week bars, the day blocks, the chips).
-- **3** · A task card with status, priority, date and star.
+- **1** · Filter the tasks by project. With a project chosen, its settings and budgets show under the filter; *All projects* shows only the tasks. A todo you turn into a task inside a project note belongs to that project.
+- **2** · With a project chosen: its colour, its time budgets and its note. The colour follows the task everywhere (the week bars, the day blocks, the chips).
+- **3** · A task card with status, priority and star, and what brings the task up again: a repeat symbol with its rule, a calendar with its day (red when the day has passed and the task is not in today's note), or *Today* when it is in today's note. **No date** in orange means none of these: a task that is easily forgotten.
 - **4** · The project chip, in the project's colour; it opens the project note.
 
 #### Project time budgets
 
-A project can have time budgets, all optional, kept as hours in the project note's properties (**Projects** tab → *Project budgets* edits them, or write them yourself). While you plan, the Schedule dialog and the dialog for a block of time say what the planned time leaves of each budget of the task's projects. A subtask counts toward its parent's projects unless it has its own:
+A project can have time budgets, all optional, kept as hours in the project note's properties (choose the project in the **Projects** tab and press *Set budget*, or write them yourself). While you plan, the Schedule dialog and the dialog for a block of time say what the planned time leaves of each budget of the task's projects. A subtask counts toward its parent's projects unless it has its own:
 
 ```yaml
 organized_budget: 120          # the whole project
@@ -149,6 +149,8 @@ A project is an ordinary note that Organized has been told is a project. To atta
 
 1. Change the checkbox to `[j]` (`- [j] Plan the launch`). A picker opens with your projects.
 2. Tick one or more, then press **Save links** or just close the picker: what you ticked is kept either way. The checkbox goes back to its normal state, and the project shows on the todo and in the **Projects** tab.
+
+**Project notes in a mess?** If a sync left a project note with doubled, missing or misplaced todos, let the sync finish and run the command **Rebuild project notes from their tasks…** on one device. Every project that still has an open task gets its note rebuilt from the tasks linked to it: each task once, under the heading for its status, finished ones included. A project note that is missing is created again. Color, budgets and your own text stay; text and todos that stood under a status heading but belong to no task of the project are collected under *Kept from the old note*. The tasks themselves are not changed, the old text is saved in the plugin folder (`note-backups`), and the notice has Undo.
 
 Writing `[[Launch]]` in the todo's text does not do this: that is an ordinary link and nothing more. To use a note you already have as a project, add one property to it (in Obsidian's Properties view, or at the top of the file):
 

@@ -241,7 +241,7 @@ const indentation = (raw: string): number => /^\s*/.exec(raw)![0].replace(/\t/g,
 /** The column text reaches after `text`, tabs going to the next multiple of four as Markdown reads them. */
 const column = (text: string): number => [...text].reduce((col, ch) => ch === "\t" ? col + 4 - col % 4 : col + 1, 0);
 /** The indentation of a todo's direct subtask: one `unit` in from the todo, or as far as its text starts when that is further (an ordered item like `  1. ` is wider than one tab), or Markdown does not nest the subtask. */
-function childBase(raw: string, unit: string): string {
+export function childBase(raw: string, unit: string): string {
   const lead = /^\s*/.exec(raw)![0]; const base = `${lead}${unit}`; const text = column(/^\s*(?:[-+*]|\d+[.)]) /.exec(raw)![0]);
   return column(base) >= text ? base : " ".repeat(text);
 }

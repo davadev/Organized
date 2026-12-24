@@ -71,6 +71,7 @@ page.scene = async (name: string) => {
   }
   if (name.startsWith('onboarding-')) { modal = new OnboardingModal(app, () => undefined); modal.open(); (modal as any).index = Number(name.slice('onboarding-'.length)) - 1; (modal as any).draw(); return; } owner.selectedTaskId = null; view.selectedDate = day(4); view.module = ''; view.editingTitle = false; view.editingModule = '';
   const [tab, mode] = ({ month: ['Calendar', 'Month'], week: ['Calendar', 'Week'], day: ['Calendar', 'Day'], task: ['Task', 'Month'], 'task-minimal': ['Task', 'Month'], slipping: ['Task', 'Month'], projects: ['Projects', 'Month'], favorites: ['Favorites', 'Month'] } as Record<string, [string, string]>)[name] ?? (() => { throw new Error(`unknown scene ${name}`); })();
+  view.selectedProject = name === 'projects' ? review : '';
   view.tab = tab as typeof view.tab; view.calendarMode = mode as typeof view.calendarMode;
   if (name === 'task' || name === 'slipping') owner.selectedTaskId = 'q1review01';
   if (name === 'task-minimal') owner.selectedTaskId = bare.id;
