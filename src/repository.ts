@@ -2,6 +2,7 @@ import { inBatches } from "./batches";
 import { App, Editor, normalizePath, TFile, parseYaml, stringifyYaml } from "obsidian";
 import { validColor } from "./colors";
 import { localDate, makeId, newTask, object, OPTIONAL_KEYS, path, settleDays, Task, taskFrom, Settings, validDate, validId } from "./model";
+import { moment } from "./moment";
 import { freePath, readableName } from "./names";
 import { plannedFrom, plannedText } from "./plans";
 import { parseTasks, PROJECT_ONGOING, PROJECT_SECTIONS, TaskLine } from "./codec";
@@ -154,6 +155,14 @@ export class Repository {
   forgetPath(notePath: string): void { this.unlink(notePath); }
   /** Renames a note through Obsidian (which keeps links to it working) and keeps the id lookup in step. */
   async renameNote(file: TFile, to: string): Promise<void> { const from = file.path; await this.app.fileManager.renameFile(file, to); this.moved(from, file); }
+  /** Saves a picture where Obsidian keeps attachments for the task's note and returns the Markdown that shows it there. */
+  async attachPicture(id: string, picture: Blob): Promise<string> {
+    // The clipboard names every picture alike, so it gets the name Obsidian itself gives a pasted one. `image/svg+xml` is an .svg file.
+    const name = `Pasted image ${moment().format("YYYYMMDDHHmmss")}.${picture.type.slice("image/".length).replace(/\+.*$/, "")}`;
+    const source = this.sourcePath(id); const data = await picture.arrayBuffer();
+    const file = await this.app.vault.createBinary(await this.app.fileManager.getAvailablePathForAttachment(name, source), data);
+    const link = this.app.fileManager.generateMarkdownLink(file, source); return link.startsWith("!") ? link : `!${link}`;
+  }
   async trashNote(file: TFile): Promise<void> { await this.app.fileManager.trashFile(file); this.forgetPath(file.path); }
   /** Every existing note that claims the id (more than one means a copy: the id is then ambiguous). Falls back to the id-named note for a lookup made before the first index. */
   private claimants(id: string): TFile[] {

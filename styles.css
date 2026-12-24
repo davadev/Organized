@@ -360,6 +360,11 @@ body.is-mobile .modal-container.organized-modal-host { overflow-y: auto; }
 .organized-notice-detail { color: var(--text-muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .organized-notice-undo { align-self: flex-start; min-block-size: 30px; margin-block-start: 2px; padding: 4px 12px; border: 1px solid var(--interactive-accent); border-radius: var(--radius-s, 5px); background: transparent; color: var(--interactive-accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .organized-notice-undo:hover { background: var(--interactive-accent); color: var(--text-on-accent); }
+/* On a phone the notice covers the top of the note: Undo sits beside the text instead of on a row of its own. */
+body.is-phone .organized-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 12px; }
+body.is-phone .organized-notice-title { font-size: 14px; }
+body.is-phone .organized-notice-title, body.is-phone .organized-notice-detail { grid-column: 1; }
+body.is-phone .organized-notice-undo { grid-column: 2; grid-row: 1 / span 2; align-self: center; inline-size: auto; block-size: auto; min-block-size: 36px; margin: 0; padding: 4px 12px; box-shadow: none; font-size: 13px; }
 .organized-forwarded { color: var(--text-faint); }
 .organized-projection { margin-inline-start: var(--size-4-2); white-space: normal; overflow-wrap: anywhere; }
 /* Aligned to the right edge: beside the text the symbols float to the end of the line (they drop to their own right-aligned row when the text leaves no room); in a block row of their own they are end-aligned, while descriptions and sources keep reading from the start. */

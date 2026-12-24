@@ -83,8 +83,10 @@ export class OrganizedInspectorView extends ItemView {
   }
   /** Puts away the note's keyboard while the panel is showing on a phone; an input in a dialog or in the panel itself is left alone. */
   dismissKeyboard(): void {
-    const doc = this.contentEl.doc; if (!doc.body.hasClass("is-phone") || !this.contentEl.isShown()) return;
-    const active = doc.activeElement as HTMLElement | null; if (active?.closest(".cm-editor") && !this.contentEl.contains(active)) active.blur();
+    // Since Obsidian 1.16 a phone's sidebar can be a document of its own, and the note's editor is then in the workspace's.
+    const docs = new Set([this.contentEl.doc, this.app.workspace.containerEl.doc]);
+    if (![...docs].some(doc => doc.body.hasClass("is-phone")) || !this.contentEl.isShown()) return;
+    for (const doc of docs) { const active = doc.activeElement as HTMLElement | null; if (active?.closest(".cm-editor") && !this.contentEl.contains(active)) active.blur(); }
   }
   onClose(): Promise<void> { this.renderId++; this.removeChild(this.markdown); this.contentEl.empty(); return Promise.resolve(); }
   async render(): Promise<void> {
@@ -384,8 +386,20 @@ export class OrganizedInspectorView extends ItemView {
       const value = saved = field.value; pending = pending.then(() => this.owner.run(() => this.owner.saveModule(id, section, value))); return pending;
     };
     field.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void save(); }, 800); });
+    // A text field takes only text from the clipboard, so a picture is saved as an attachment and its embed goes in at the cursor, as in a note.
+    let pasting: Promise<unknown> = Promise.resolve();
+    field.addEventListener("paste", event => {
+      const pictures = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith("image/"));
+      // Office programs add a picture of the text they copy; the text is what is wanted then.
+      if (!pictures.length || event.clipboardData!.getData("text/plain")) return;
+      event.preventDefault();
+      pasting = pasting.then(() => this.owner.run(async () => {
+        for (const picture of pictures) field.setRangeText(`${await this.owner.repo.attachPicture(id, picture)}\n`, field.selectionStart, field.selectionEnd, "end");
+      })).then(save);
+    });
     field.addEventListener("keydown", event => { if (event.key === "Escape") field.blur(); });
-    field.addEventListener("blur", () => { this.editingModule = ""; void save().then(() => this.render()).catch(report); });
+    // Leaving the field while a picture is still being saved waits for it, so its embed is not lost.
+    field.addEventListener("blur", () => { this.editingModule = ""; void pasting.then(save).then(() => this.render()).catch(report); });
     field.focus(); field.setSelectionRange(text.length, text.length); field.scrollIntoView({ block: "nearest" });
   }
   async calendar(host: HTMLElement, generation: number): Promise<void> {

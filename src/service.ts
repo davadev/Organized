@@ -64,8 +64,7 @@ export class TaskService {
     const notice = fragment.createDiv({ cls: "organized-notice" });
     notice.createDiv({ cls: "organized-notice-title", text: title });
     notice.createDiv({ cls: "organized-notice-detail", text: detail || `${notes} ${notes === 1 ? "note" : "notes"} updated.` });
-    const button = notice.createEl("button", { text: "Undo", cls: "organized-notice-undo" });
-    button.addEventListener("click", () => { void this.undo().catch(report); });
+    if (changes.length || renames.length) notice.createEl("button", { text: "Undo", cls: "organized-notice-undo" }).addEventListener("click", () => { void this.undo().catch(report); });
     new Notice(fragment, 12000); this.changed();
   }
   async resolve(context: Context): Promise<{ text: string; line: TaskLine }> {
@@ -532,7 +531,7 @@ export class TaskService {
   }
   async priority(context: Context, priority: Priority): Promise<void> {
     const { line } = await this.resolve(context); if (!line.id) throw new Error("Attach the task first.");
-    const task = await this.repo.update(line.id, t => ({ ...t, priority })); await this.clean(context);
+    const task = await this.repo.update(line.id, t => ({ ...t, priority })); await this.clean(context, markerOf(task));
     await this.resort(context.file, task); this.changed();
   }
   /** Sets a priority from outside the note (the side panel): the task note changes, and so does the order of its list in the note, as with the editor's `!` marker. */
@@ -716,7 +715,7 @@ export class TaskService {
         for (const line of parseTasks(await this.repo.readText(await this.daily.ensure(today)))) if (line.id) present.add(line.id);
       } catch (error) { skipped.push(`${title} (${error instanceof Error ? error.message : String(error)})`); }
     }
-    if (moved.length) this.summarize(changes, "Left-behind tasks carried to today", `${plural(moved.length, "task")}: ${moved.join(", ")}.${skipped.length ? ` Not moved: ${skipped.join("; ")}.` : ""}`);
+    if (moved.length) this.summarize(changes, `${plural(moved.length, "left-behind task")} carried to today`, `${firstFew(moved)}.${skipped.length ? ` Not moved: ${skipped.join("; ")}.` : ""}`);
     return { moved, skipped };
   }
   /** Removes repeat copies that repeat an earlier copy exactly (see `duplicateRepeats`); returns how many. Undoable. */
@@ -741,7 +740,7 @@ export class TaskService {
     for (const daily of this.daily.files().filter(d => d.date < today).sort((a, b) => a.date.localeCompare(b.date))) {
       for (const line of parseTasks(await this.repo.readText(daily.file))) if (line.id) latest.set(line.id, { ...daily, line });
     }
-    const present = new Set(parseTasks(await this.repo.readText(file)).map(t => t.id)); const changes: Change[] = []; const carried = new Set<string>(); let skipped = 0;
+    const present = new Set(parseTasks(await this.repo.readText(file)).map(t => t.id)); const changes: Change[] = []; const carried = new Map<string, string>(); let skipped = 0;
     for (const [id, occurrence] of latest) {
        // The [r] marker is a recurrence instruction, not an unfinished task to carry forward.
        if (present.has(id) || ![" ", "/", ">", "<"].includes(occurrence.line.marker)) continue;
@@ -750,7 +749,7 @@ export class TaskService {
         // An unfinished todo always comes along, also when a later day is scheduled; one scheduled away (`<`, `>`) waits for its day while that is still ahead.
         if (task.recurring || ["completed", "canceled", "blocked"].includes(task.status) || ([">", "<"].includes(occurrence.line.marker) && task.scheduled && task.scheduled > today)) continue;
         await this.schedule({ file: occurrence.file, line: occurrence.line }, today, "forward", "automatic", changes);
-        carried.add(id);
+        carried.set(id, task.title);
         // Subtasks that travelled with their parent are in today's note now.
         for (const line of parseTasks(await this.repo.readText(file))) present.add(line.id);
       } catch { skipped++; }
@@ -765,7 +764,7 @@ export class TaskService {
         const event: Movement = { id: makeId(), kind: "forward", source: "automatic", from: last, to: today, at: new Date().toISOString() };
         const next = await this.recorded(task.id, changes, () => this.repo.update(task.id, t => ({ ...t, scheduled_dates: [...t.scheduled_dates.filter(day => day !== last), today], movement_history: [...t.movement_history, event] })));
         await this.insert(file, next, markerOf(next), false, changes, (await this.repo.parentOf(task.id))?.id ?? null); present.add(task.id);
-        carried.add(task.id);
+        carried.set(task.id, task.title);
       } catch { skipped++; }
     }
     // A reminder may sit at the top of the note (written before its parent was there, or its parent was moved in by hand): it goes under its parent when the note has it.
@@ -773,7 +772,10 @@ export class TaskService {
     if (carried.size) await this.resortNote(file, changes);
     this.reconciled = today;
     await resurface();
-    if (changes.length || skipped) this.summarize(changes, "Unfinished tasks carried to today", skipped ? `${skipped} conflict${skipped === 1 ? "" : "s"} skipped · previous line preserved.` : "");
+    if (!changes.length && !skipped) return;
+    const left = skipped ? `${plural(skipped, "task")} could not be carried; the old line is unchanged.` : "";
+    if (carried.size) this.summarize(changes, `${plural(carried.size, "task")} carried to today`, `${firstFew([...carried.values()])}.${left ? ` ${left}` : ""}`);
+    else this.summarize(changes, left ? "Unfinished tasks left behind" : "Today's note put in order", left);
   }
   /** Moves a blocked todo that is at the top of `file` under its parent's todo when the note has the parent once. A todo already nested anywhere is left, as is one whose parent is not in the note. */
   private async nestBlocked(file: TFile, changes: Change[]): Promise<void> {
@@ -1317,5 +1319,7 @@ export class TaskService {
 }
 /** What to say when a note holds a task on more than one line: which line is meant is unclear, so that note was left as it was. */
 export function onTwoLines(title: string, path: string, count: number, advice: string): string { return `“${title}” is on ${count} lines in ${path}. ${advice}`; }
+/** The first two titles and how many more there are, so a notice stays short however many tasks it is about. */
+function firstFew(titles: string[]): string { return titles.length > 3 ? `${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more` : titles.join(", "); }
 export function report(error: unknown): void { new Notice(`Organized: ${error instanceof Error ? error.message : String(error)}`, 10000); }
 export function byPriority(tasks: Task[]): Task[] { return [...tasks].sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority)); }

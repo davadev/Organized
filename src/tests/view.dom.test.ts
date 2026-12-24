@@ -561,6 +561,14 @@ describe('compact calendar and contextual task inspector', () => {
     const plain = document.body.createEl('button'); plain.focus(); view.dismissKeyboard(); expect(focused()).toBe(plain); (document.activeElement as HTMLElement).blur(); view.dismissKeyboard();
     expect(events['layout-change']?.length).toBeGreaterThan(0); expect(events['active-leaf-change']?.length).toBeGreaterThan(0); document.body.classList.remove('is-phone');
   });
+  it('puts away the note keyboard when the sidebar is a document of its own (Obsidian 1.16 on phones)', async () => {
+    const { view, events } = await fixture(); await view.onOpen(); const own = document.implementation.createHTMLDocument('sidebar'); own.body.appendChild(view.contentEl); expect(view.contentEl.doc).not.toBe(document);
+    const editable = document.body.createDiv({ cls: 'cm-editor' }).createDiv({ attr: { contenteditable: 'true', tabindex: '0' } });
+    const show = () => { for (const fn of events['layout-change'] ?? []) fn(); };
+    editable.focus(); show(); expect(document.activeElement).toBe(editable);
+    // Either document may be the one that says it is a phone.
+    for (const body of [document.body, own.body]) { body.classList.add('is-phone'); editable.focus(); show(); expect(document.activeElement).not.toBe(editable); body.classList.remove('is-phone'); }
+  });
   it('offers Make standalone note on a task, passing the editor line only when it is this task', async () => {
     const { owner, view, repo } = await fixture(); const task = await repo.create('Convertible'); const convert = vi.spyOn(owner, 'convertToNote').mockImplementation(() => undefined);
     owner.selectedTaskId = task.id; view.tab = 'Task'; await view.render(); await flush(); button(view.contentEl, 'Make standalone note').click(); expect(convert).toHaveBeenLastCalledWith(expect.objectContaining({ id: task.id }), undefined);

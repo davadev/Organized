@@ -143,13 +143,16 @@ describe("repository and explicit task actions", () => {
     // An unfinished todo comes along also when a later day is scheduled; it keeps that day.
     const now: any = await other.add(`Daily/${localDate()}.md`); await other.service.reconcile(now); expect(parseTasks(other.texts.get(now.path)!).map(t => t.id)).toEqual([record.id]); expect((await other.repo.read(record.id)).scheduled_dates).toEqual([localDate(), '2099-01-01']);
     const notice = Notice.instances.at(-1)?.message as DocumentFragment;
-    expect(notice.querySelector('.organized-notice-title')?.textContent).toContain('Unfinished tasks carried to today');
-    expect(notice.querySelector('.organized-notice-detail')?.textContent).toContain('conflict skipped');
+    expect(notice.querySelector('.organized-notice-title')?.textContent).toBe('1 task carried to today');
+    expect(notice.querySelector('.organized-notice-detail')?.textContent).toBe('Future. 1 task could not be carried; the old line is unchanged.');
     expect(notice.querySelector('.organized-notice-undo')?.textContent).toBe('Undo');
     const plural = harness();
     await plural.add('Daily/2020-01-01.md', '- [ ] Broken <!--organized:broken1234-->\n- [ ] Broken too <!--organized:broken3456-->');
     const pluralToday: any = await plural.add(`Daily/${localDate()}.md`); await plural.service.reconcile(pluralToday);
-    expect((Notice.instances.at(-1)?.message as DocumentFragment).querySelector('.organized-notice-detail')?.textContent).toContain('2 conflicts skipped');
+    expect((Notice.instances.at(-1)?.message as DocumentFragment).querySelector('.organized-notice-detail')?.textContent).toBe('2 tasks could not be carried; the old line is unchanged.');
+    const left = Notice.instances.at(-1)?.message as DocumentFragment; expect(left.querySelector('.organized-notice-title')?.textContent).toBe('Unfinished tasks left behind'); expect(left.querySelector('.organized-notice-undo')).toBeNull();
+    const many = harness(); const lines: string[] = []; for (const title of ['One', 'Two', 'Three', 'Four']) lines.push(`- [ ] ${title} <!--organized:${(await many.repo.create(title)).id}-->`); await many.add('Daily/2020-01-01.md', lines.join('\n'));
+    await many.service.reconcile(await many.add(`Daily/${localDate()}.md`) as any); const four = Notice.instances.at(-1)?.message as DocumentFragment; expect(four.querySelector('.organized-notice-title')?.textContent).toBe('4 tasks carried to today'); expect(four.querySelector('.organized-notice-detail')?.textContent).toBe('One, Two and 2 more.');
   });
   it("expires completed and canceled tasks after retention, unlinks all references, and preserves other records", async () => {
     const h = harness(); const now = Date.now(); const old = new Date(now - 31 * 86400000).toISOString(); const recent = new Date(now - 29 * 86400000).toISOString();
