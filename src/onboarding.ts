@@ -31,7 +31,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
   },
   {
     title: "Open the side panel",
-    text: "Click the calendar icon in the ribbon, or run Open inspector from the command palette. The panel has four tabs, shown as icons at its top right:",
+    text: "Click the ticked-list icon in the ribbon, or run Open inspector from the command palette. The panel has four tabs, shown as icons at its top right:",
     figure: "tabs",
   },
   {

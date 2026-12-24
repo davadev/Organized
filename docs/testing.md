@@ -111,6 +111,7 @@ Native interface changes documents, menus and notices, and the host shim cannot 
 5. Press **Undo** in a notice. Then choose a command with nothing to do (*Convert unchecked todos to tasks* in a note without todos): the notice has a bold title and a smaller line, without a button or an empty gap.
 6. Open the settings of Organized and change the daily-note source: title, layout and swiping back still work.
 7. Scroll the side panel to its end: the last row clears the navigation bar.
+8. Under Settings → Interface, add **Open inspector** and **Schedule task…** to the navigation bar and the editor toolbar: each shows its own icon, and the panel's is a ticked list, not a calendar.
 8. Copy a picture, edit a Description in the side panel and paste: the picture lands in the attachment folder and shows in the description. Check that the system offers **Paste** at all for a picture there; also check desktop.
 
 ## Mobile toolbar picker regression
