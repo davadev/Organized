@@ -85,9 +85,9 @@ describe('planned time', () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 2, 4, 9, 30)); const { owner, service, repo } = await fixture(); const task = await repo.create('Ticking'); owner.settings.startAtPlannedTime = false; await service.addPlanned(task.id, block(9, 10));
     owner.planningTick(); await flush(); expect((await repo.read(task.id)).status).toBe('open');
     owner.settings.startAtPlannedTime = true; owner.planningTick(); await flush(); expect((await repo.read(task.id)).status).toBe('in_progress');
-    vi.setSystemTime(new Date(2026, 2, 4, 10, 1)); owner.planningTick(); await flush(); expect((await repo.read(task.id)).status).toBe('open'); expect(Notice.instances.at(-1)?.message).toContain('Planned time for “Ticking” is over: its timer stopped');
+    vi.setSystemTime(new Date(2026, 2, 4, 10, 1)); owner.planningTick(); await flush(); expect((await repo.read(task.id)).status).toBe('open'); expect(Notice.instances.at(-1)?.text).toContain('Planned time is over: The timer of “Ticking” stopped');
     const second = await repo.create('Also'); const third = await repo.create('And also'); for (const t of [second, third]) await repo.update(t.id, x => ({ ...x, status: 'in_progress', time_tracking_started_at: iso(9), planned_sessions: [block(9, 10)] }));
-    owner.planningTick(); await flush(); expect(Notice.instances.at(-1)?.message).toContain('over for 2 tasks'); (owner as any).unloaded = true; owner.planningTick(); await flush();
+    owner.planningTick(); await flush(); expect(Notice.instances.at(-1)?.text).toContain('timers of 2 tasks stopped'); (owner as any).unloaded = true; owner.planningTick(); await flush();
   });
   it('registers the minute check and the return-to-foreground catch-up once the layout is ready', async () => {
     vi.useFakeTimers(); const h = harness(); const owner = new Organized(h.app, { id: 'organized', version: '0.0.0' } as any); const tick = vi.spyOn(owner, 'planningTick').mockImplementation(() => undefined); await owner.onload(); expect(tick).not.toHaveBeenCalled(); for (const ready of [...h.layout]) ready();
@@ -185,7 +185,7 @@ describe('planned time', () => {
 describe('scheduling with a time', () => {
   const on = (d: number, from: number, to: number) => ({ start: new Date(2026, 2, d, from).toISOString(), end: new Date(2026, 2, d, to).toISOString() });
   async function today8() { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 2, 4, 8, 0)); return fixture(); }
-  const notices = () => Notice.instances.map(n => (n.message as unknown as HTMLElement).textContent ?? n.message);
+  const notices = () => Notice.instances.map(n => n.text);
   it('sets the block aside on the day with the date, and a block on a later day dates a task that has none', async () => {
     const { service, repo } = await today8(); const task = await repo.create('Meeting');
     await service.scheduleTask(task.id, '2026-03-05', undefined, undefined, undefined, on(5, 10, 11)); expect(await repo.read(task.id)).toMatchObject({ scheduled: '2026-03-05', planned_sessions: [on(5, 10, 11)] });

@@ -35,7 +35,7 @@ describe("settings backups, downgrades and queued restores", () => {
       await safety.prepare(); expect(safety.writable).toBe(true); expect(h.texts.get('plugin/data.json')).toContain('0.0.0');
     }
     const h = harness(); const notify = vi.fn(); const safety = new DataSafety(h.app.vault.adapter, 'plugin', '0.1.0', notify); h.texts.set('plugin/data.json', '{}'); h.texts.set('plugin/backups/backup-old.json', JSON.stringify({ version: '0.0.0', data: '{"restored":true}' })); h.texts.set('plugin/restore-pending.json', 'backup-old.json');
-    h.raw.vault.adapter.process.mockImplementationOnce(async (p, fn) => { h.texts.set(p, '{"concurrent":true}'); return fn(h.texts.get(p)!); }); await safety.prepare(); expect(safety.writable).toBe(false); expect(h.texts.get('plugin/data.json')).toBe('{"concurrent":true}'); expect(h.texts.has('plugin/restore-pending.json')).toBe(true); expect(notify).toHaveBeenCalledWith(expect.stringContaining('changed during restore'));
+    h.raw.vault.adapter.process.mockImplementationOnce(async (p, fn) => { h.texts.set(p, '{"concurrent":true}'); return fn(h.texts.get(p)!); }); await safety.prepare(); expect(safety.writable).toBe(false); expect(h.texts.get('plugin/data.json')).toBe('{"concurrent":true}'); expect(h.texts.has('plugin/restore-pending.json')).toBe(true); expect(notify).toHaveBeenCalledWith('Organized is paused', expect.stringContaining('changed during restore'));
   });
   it("queues only compatible backups, restores at next startup with a pre-restore snapshot", async () => {
     const h = harness(); const notify = vi.fn(); const safety = new DataSafety(h.app.vault.adapter, 'plugin', '0.1.0-beta.2', notify);

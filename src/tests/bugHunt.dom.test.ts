@@ -39,10 +39,10 @@ describe('bug hunt regressions', () => {
     const { h, plugin } = await loaded('secondary'); await ready(h); emitCreate(h);
     const task = await plugin.repo.create('Gym'); await plugin.repo.update(task.id, t => ({ ...t, recurring: true, recurrence: 'daily', recurrence_periods: [{ start: localDate(), stop: null }] }));
     await (plugin as any).addMissingRecurring(); await flush();
-    expect(Notice.instances.map(n => n.message)).toEqual(['Added 1 task to ' + localDate() + ': Gym.']);
+    expect(Notice.instances.map(n => n.text)).toEqual(['Added 1 task to ' + localDate() + ': Gym.']);
     expect((plugin as any).catchingUp).toBeNull();
     await h.app.vault.create(plugin.service.daily.path('2999-01-01'), ''); await flush();
-    expect(Notice.instances.at(-1)!.message).toContain('This device is secondary');
+    expect(Notice.instances.at(-1)!.text).toContain('This device is secondary');
   });
   it('the marker follows a running timer even where the status stays open (a recurring task), in every place a marker is written', async () => {
     const running = setStatus({ ...newTask('R', 'abcdefgh'), recurring: true }, 'in_progress');
@@ -216,7 +216,7 @@ describe('bug hunt regressions', () => {
     expect((await repo.read(first.id)).status).toBe('completed');
     // Two todos ticked one right after the other: the second arrives while the first is being saved.
     click(plugin, editor, second.id, 'x'); await Promise.resolve(); await Promise.resolve(); click(plugin, editor, third.id, 'x'); await flush();
-    expect([(await repo.read(second.id)).status, (await repo.read(third.id)).status]).toEqual(['completed', 'completed']); expect(Notice.instances.map(n => n.message)).toEqual([]);
+    expect([(await repo.read(second.id)).status, (await repo.read(third.id)).status]).toEqual(['completed', 'completed']); expect(Notice.instances.map(n => n.text)).toEqual([]);
     // The plugin's own write comes back as an editor update, in a second pane on the same note without any annotation. It is not a tick.
     const apply = editor.transaction.getMockImplementation()!; editor.transaction.mockImplementation(spec => {
       const before = editor.getValue(); const [change] = spec.changes; const from = editor.posToOffset(change.from); const to = editor.posToOffset(change.to); apply(spec); plugin.onEditorUpdate(changed(before, from, to, change.text));
@@ -254,17 +254,17 @@ describe('bug hunt regressions', () => {
     const task = await repo.create('Moved'); const line = `- [ ] Moved <!--organized:${task.id}-->`; const text = `## Wrong\n${line}\n## Right\n`;
     const file: any = await h.add('Note.md', text); const editor = h.setActive(file, text); editor.setCursor({ line: 3, ch: 0 });
     const paste = (before: string, insert: string) => { const after = before + insert; editor.setValue(after); h.texts.set(file.path, after); plugin.onEditorUpdate(changed(before, before.length, before.length, insert, 'input.paste')); return after; };
-    const pasted = paste(text, line); expect(Notice.instances.at(-1)?.message).toBe('“Moved” is now on 2 lines in this note. Delete one copy: its status cannot change while it is on more than one. For a separate task, use "Duplicate as new task".');
+    const pasted = paste(text, line); expect(Notice.instances.at(-1)?.text).toBe('“Moved” is now on 2 lines: Delete one copy in this note: the status cannot change while there is more than one. For a separate task, use "Duplicate as new task".');
     // Pasting anything else says nothing.
     const notices = Notice.instances.length; paste(pasted, '\nplain text'); expect(Notice.instances).toHaveLength(notices);
     // A task that was not in the note, pasted twice at once.
-    const other = await repo.create('Other'); const twice = paste(h.texts.get(file.path)!, `\n- [ ] Other <!--organized:${other.id}-->`.repeat(2)); expect(Notice.instances.at(-1)?.message).toContain('“Other” is now on 2 lines');
+    const other = await repo.create('Other'); const twice = paste(h.texts.get(file.path)!, `\n- [ ] Other <!--organized:${other.id}-->`.repeat(2)); expect(Notice.instances.at(-1)?.text).toContain('“Other” is now on 2 lines');
     editor.setValue(twice.replace(/\n- \[ \] Other.*/g, '')); h.texts.set(file.path, editor.getValue());
     // Ticking a copy that differs from the other is refused: the task stays open and the box is unticked again.
     const same = editor.getValue(); const differing = same.replace(`## Right\n${line}`, `## Right\n- [ ] Moved again <!--organized:${task.id}-->`); expect(differing).not.toBe(same); editor.setValue(differing); h.texts.set(file.path, differing);
     click(plugin, editor, task.id, 'x'); await flush();
     expect((await repo.read(task.id)).status).toBe('open'); expect(editor.getValue()).not.toContain('[x]');
-    expect(Notice.instances.at(-1)?.message).toBe('Organized: “Moved” is on 2 lines in Note.md. Delete one copy, then change its status again.');
+    expect(Notice.instances.at(-1)?.text).toBe('Organized could not do this: “Moved” is on 2 lines in Note.md. Delete one copy, then change its status again.');
     // With the original deleted, the copy under the right heading is the task.
     const moved = editor.getValue().replace(`${line}\n`, ''); editor.setValue(moved); h.texts.set(file.path, moved);
     click(plugin, editor, task.id, 'x'); await flush(); expect((await repo.read(task.id)).status).toBe('completed'); expect(editor.getValue()).toBe(`## Wrong\n## Right\n- [x] Moved again <!--organized:${task.id}-->\nplain text`);
@@ -284,13 +284,13 @@ describe('bug hunt regressions', () => {
   it('renaming, unlinking a project and making a subtask name the task and the note when a note holds a task twice, and leave that note as it is', async () => {
     const h = harness(); const task = await h.repo.create('Twice'); const other = await h.repo.create('Other'); const line = (t: { title: string; id: string }) => `- [ ] ${t.title} <!--organized:${t.id}-->`;
     const note: any = await h.add('Note.md', `${line(task)}\n${line(task)}\n${line(other)}`); const before = h.texts.get(note.path);
-    await h.service.title(task.id, 'Renamed'); expect(Notice.instances.at(-1)?.message).toBe('“Renamed” is on 2 lines in Note.md. Delete one copy, then rename the task again.'); expect(h.texts.get(note.path)).toBe(before);
+    await h.service.title(task.id, 'Renamed'); expect(Notice.instances.at(-1)?.text).toBe('“Renamed” is on 2 lines: They are in Note.md. Delete one copy, then rename the task again.'); expect(h.texts.get(note.path)).toBe(before);
     const project = `${h.repo.projectFolder()}/Home.md`; await h.service.projects(task.id, [project]); h.texts.set(project, h.texts.get(project)! + `\n${line({ ...task, title: 'Renamed' })}`); const linked = h.texts.get(project);
-    await h.service.projects(task.id, []); expect(Notice.instances.at(-1)?.message).toBe(`“Renamed” is on 2 lines in ${project}. The project is unlinked; neither line there was removed, so delete them by hand.`); expect(h.texts.get(project)).toBe(linked); expect((await h.repo.read(task.id)).projects).toEqual([]);
+    await h.service.projects(task.id, []); expect(Notice.instances.at(-1)?.text).toBe(`“Renamed” is on 2 lines: They are in ${project}. The project is unlinked; neither line there was removed, so delete them by hand.`); expect(h.texts.get(project)).toBe(linked); expect((await h.repo.read(task.id)).projects).toEqual([]);
     h.texts.set(project, '');
-    await h.service.makeSubtask(other.id, task.id); expect(Notice.instances.at(-1)?.message).toBe('“Renamed” is on 2 lines in Note.md. Delete one copy, then make it a subtask again.'); expect(h.texts.get(note.path)).toBe(before);
+    await h.service.makeSubtask(other.id, task.id); expect(Notice.instances.at(-1)?.text).toBe('“Renamed” is on 2 lines: They are in Note.md. Delete one copy, then make it a subtask again.'); expect(h.texts.get(note.path)).toBe(before);
     const child = await h.repo.create('Child'); const solo: any = await h.add('Solo.md', `${line(other)}\n${line(other)}\n${line(child)}`); const alone = h.texts.get(solo.path);
-    await h.service.makeSubtask(other.id, child.id); expect(Notice.instances.at(-1)?.message).toBe('“Other” is on 2 lines in Solo.md. Delete one copy, then make it a subtask again.'); expect(h.texts.get(solo.path)).toBe(alone);
+    await h.service.makeSubtask(other.id, child.id); expect(Notice.instances.at(-1)?.text).toBe('“Other” is on 2 lines: They are in Solo.md. Delete one copy, then make it a subtask again.'); expect(h.texts.get(solo.path)).toBe(alone);
   });
   it('a copy of a subtask or of its parent pasted into the note keeps the subtask linked, and deleting a copy settles the link from where the one left sits', async () => {
     const { h, plugin } = await loaded(); const { repo, service } = plugin;
@@ -327,7 +327,7 @@ describe('bug hunt regressions', () => {
     await service.recurrence(timed.id, null); expect(h.texts.get('Notes/Timed.md')).toBe(timedLine);
     const stuck = await repo.create('Stuck'); await h.add('Notes/Stuck.md', `- [/] Stuck <!--organized:${stuck.id}-->`); await repo.update(stuck.id, t => ({ ...t, status: 'in_progress' }));
     vi.spyOn(repo, 'write').mockImplementation(async (file: any) => { if (file.path === 'Notes/Stuck.md') throw new Error('locked'); });
-    await service.recurrence(stuck.id, null); expect((Notice.instances.at(-1)?.message as DocumentFragment).textContent).toContain('Notes/Stuck.md');
+    await service.recurrence(stuck.id, null); expect(Notice.instances.at(-1)?.text).toContain('Notes/Stuck.md');
   });
   it('a recurring task set in progress from the side panel shows in progress while its timer runs, not open', async () => {
     const { h, plugin } = await loaded(); const { repo, service } = plugin; const today = service.daily.path(localDate());

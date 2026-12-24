@@ -18,7 +18,7 @@ const at = (d: number, h: number, m = 0) => new Date(2026, 2, d, h, m).getTime()
 const iso = (d: number, h: number, m = 0) => new Date(at(d, h, m)).toISOString();
 const block = (d: number, from: number, to: number) => ({ start: iso(d, from), end: iso(d, to) });
 const day = (d: number) => `2026-03-${String(d).padStart(2, '0')}`;
-const text = (n: Notice | undefined) => (n?.message as unknown as HTMLElement)?.textContent ?? String(n?.message);
+const text = (n: Notice | undefined) => n?.text;
 async function fixture(time = at(4, 7)) {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(time)); const h = harness(); const owner = new Organized(h.app, { id: 'organized', version: '0.0.0' } as any); await owner.onload();
   return { ...h, owner, service: owner.service, repo: owner.repo, note: (d: number) => owner.service.daily.path(day(d)) };

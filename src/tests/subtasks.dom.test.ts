@@ -87,7 +87,7 @@ describe("links to task notes", () => {
 describe("linking tasks from the panel", () => {
   it("makes a task a subtask of another, once, and says why it cannot", async () => {
     const f = await fixture(); await f.service.makeSubtask(f.parent.id, f.a.id); expect(await f.subtasks(f.parent.id)).toEqual(["[[Sub A]]"]);
-    Notice.instances.length = 0; await f.service.makeSubtask(f.parent.id, f.a.id); expect(String(Notice.instances.at(-1)!.message)).toContain("already a subtask");
+    Notice.instances.length = 0; await f.service.makeSubtask(f.parent.id, f.a.id); expect(String(Notice.instances.at(-1)!.text)).toContain("already a subtask");
     await f.service.makeSubtask(f.other.id, f.a.id); expect(await f.subtasks(f.parent.id)).toEqual([]); expect(await f.subtasks(f.other.id)).toEqual(["[[Sub A]]"]);
     await expect(f.service.makeSubtask(f.a.id, f.a.id)).rejects.toThrow("cannot be a subtask of itself"); await expect(f.service.makeSubtask(f.a.id, f.other.id)).rejects.toThrow("cannot be a subtask of itself");
     const recurring = await f.make("Repeats", { recurring: true }); await expect(f.service.makeSubtask(f.parent.id, recurring.id)).rejects.toThrow("Recurring tasks cannot");
@@ -124,8 +124,8 @@ describe("keeping the lists right when tasks are renamed, deleted and repaired",
   it("repairs the lists of the todos in a note, drops stale links, and says when nothing was wrong", async () => {
     const f = await fixture(); const text = `- [ ] Parent <!--organized:${f.parent.id}-->\n  - [ ] A <!--organized:${f.a.id}-->\n  - [ ] B <!--organized:${f.b.id}-->`; const file: any = await f.add("Daily.md", text);
     await f.repo.update(f.parent.id, t => ({ ...t, subtasks: ["[[Gone]]"] })); Notice.instances.length = 0;
-    await f.service.repairSubtasks(file); expect(await f.subtasks(f.parent.id)).toEqual(["[[Sub A]]", "[[Sub B]]"]); expect(String(Notice.instances.at(-1)!.message)).toContain("Repaired 3 subtask lists");
-    await f.service.repairSubtasks(file); expect(String(Notice.instances.at(-1)!.message)).toContain("already in order");
+    await f.service.repairSubtasks(file); expect(await f.subtasks(f.parent.id)).toEqual(["[[Sub A]]", "[[Sub B]]"]); expect(String(Notice.instances.at(-1)!.text)).toContain("Repaired 3 subtask lists");
+    await f.service.repairSubtasks(file); expect(String(Notice.instances.at(-1)!.text)).toContain("already in order");
   });
   it("links subtasks while converting a note's todos", async () => {
     const f = await fixture(); const file: any = await f.add("Plain.md", "- [ ] First\n  - [ ] Second\n  - [ ] Third"); f.confirm.mockResolvedValue(true);

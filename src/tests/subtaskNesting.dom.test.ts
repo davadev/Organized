@@ -66,7 +66,7 @@ async function loaded() {
   vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] }); const h = harness(); const plugin = new Organized(h.app, { id: "organized", name: "Organized", author: "davadev", version: "0.0.0", minAppVersion: "1.7.2", description: "", isDesktopOnly: false }) as any; await plugin.onload();
   return { h, plugin };
 }
-const said = (n: { message: unknown }) => String((n.message as { textContent?: string }).textContent ?? n.message);
+const said = (n: Notice) => n.text;
 const backups = (h: ReturnType<typeof harness>) => [...h.texts.keys()].filter(p => p.includes("note-backups/subtask-indent"));
 
 describe("fixing missing indentation once after updating", () => {
@@ -89,7 +89,7 @@ describe("fixing missing indentation once after updating", () => {
     const day: any = await h.add("Daily/2026-03-01.md", `- [ ] Parent <!--organized:${parent.id}-->\n- [ ] Kid <!--organized:${kid.id}-->`);
     plugin.settings.subtaskNestingMigrated = false; plugin.safety.writable = false; await plugin.nestSubtasks(); expect(h.texts.get(day.path)).not.toContain("\t- [ ] Kid"); plugin.safety.writable = true;
     const failing = vi.spyOn(plugin.safety, "writeBackup").mockRejectedValueOnce(new Error("no space")); await plugin.nestSubtasks();
-    expect(said(Notice.instances.at(-1)!)).toContain("nothing was changed"); expect(plugin.settings.subtaskNestingMigrated).toBe(false);
+    expect(said(Notice.instances.at(-1)!)).toContain("Nothing was changed"); expect(plugin.settings.subtaskNestingMigrated).toBe(false);
     failing.mockRejectedValueOnce("plain failure"); await plugin.nestSubtasks(); expect(said(Notice.instances.at(-1)!)).toContain("plain failure"); failing.mockRestore();
     h.raw.vault.process.mockImplementationOnce(async () => { throw new Error("busy"); });
     await plugin.nestSubtasks(); expect(plugin.settings.subtaskNestingMigrated).toBe(false); expect(said(Notice.instances.at(-1)!)).toContain("could not be updated and will be retried");

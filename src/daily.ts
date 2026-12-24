@@ -1,4 +1,5 @@
-import { App, Notice, TFile } from "obsidian";
+import { App, TFile } from "obsidian";
+import { notify } from "./notice";
 import { moment } from "./moment";
 import type { Repository } from "./repository";
 import { localDate, path, Settings, settingsFrom, validDate } from "./model";
@@ -56,7 +57,7 @@ export class DailyNotes {
   private async template(date: string): Promise<string> {
     const configured = this.setup().dailyTemplate; if (!configured) return "";
     const file = this.repo.file(configured);
-    if (!file) { new Notice(`Organized: daily-note template ${configured} was not found; created a blank note.`); return ""; }
+    if (!file) { notify("Daily note template not found", `${configured} is missing, so a blank note was created.`); return ""; }
     const day = moment(date, "YYYY-MM-DD", true); const title = day.format(this.setup().dailyFormat).split("/").at(-1)!;
     return (await this.repo.readText(file)).replace(/\{\{\s*(date|time|title)\s*(?::([^}]*?))?\s*\}\}/gi, (_match, kind: string, format?: string) => kind.toLowerCase() === "title" ? title : kind.toLowerCase() === "time" ? moment().format(format || "HH:mm") : day.format(format || "YYYY-MM-DD"));
   }

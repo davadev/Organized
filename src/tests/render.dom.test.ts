@@ -246,7 +246,7 @@ describe('project links beside a todo', () => {
     const links = Array.from(host.querySelectorAll<HTMLAnchorElement>('a.organized-project-link')); expect(links.map(l => l.textContent)).toEqual(['Alpha', 'Plain', 'Gone']);
     expect(links[0].hasAttribute('data-project')).toBe(true); expect(links[0].style.getPropertyValue('--organized-chip-bg')).toBe('59 130 246'); expect(links[1].hasAttribute('data-project')).toBe(false); expect(host.textContent).not.toContain('Tasks/Projects');
     const open = vi.fn(async () => undefined); raw.workspace.getLeaf.mockReturnValue({ openFile: open } as any);
-    links[0].click(); expect(open).toHaveBeenCalledWith(coloured); links[2].click(); expect(open).toHaveBeenCalledOnce(); expect(Notice.instances.at(-1)?.message).toContain('Gone.md');
+    links[0].click(); expect(open).toHaveBeenCalledWith(coloured); links[2].click(); expect(open).toHaveBeenCalledOnce(); expect(Notice.instances.at(-1)?.text).toContain('Gone.md');
     const none = createDiv(); await projection(owner, none, task, new Component() as any); expect(none.querySelector('.organized-project-link')).toBeNull();
   });
 });

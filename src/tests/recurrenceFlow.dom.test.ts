@@ -88,7 +88,7 @@ describe('repeat rules: edge cases in the notes', () => {
   it('reports a daily note it could not change and still applies the rest', async () => {
     const h = harness(); const task = await h.repo.create('Gym'); for (let n = 0; n <= 3; n++) await h.add(path(n));
     const file = h.files.get(path(2)) as any; const read = h.repo.readText.bind(h.repo); vi.spyOn(h.repo, 'readText').mockImplementation(async f => { if (f === file) throw new Error('gone'); return read(f); });
-    await h.service.recurrence(task.id, DAILY); expect((Notice.instances.at(-1)?.message as DocumentFragment).textContent).toContain(path(2)); expect(copies(h.texts.get(path(3)), task.id)).toHaveLength(1); expect((await h.repo.read(task.id)).recurring).toBe(true);
+    await h.service.recurrence(task.id, DAILY); expect(Notice.instances.at(-1)?.text).toContain(path(2)); expect(copies(h.texts.get(path(3)), task.id)).toHaveLength(1); expect((await h.repo.read(task.id)).recurring).toBe(true);
   });
   it('setting a rule from the panel does not duplicate the todo already in today\'s note, or one forwarded there', async () => {
     const h = harness(); const task = await h.repo.create('Gym'); await h.add(path(0), `- [ ] Gym <!--organized:${task.id}-->`); await h.add(path(1), `- [ ] Gym <!--organized:${task.id}-->`);

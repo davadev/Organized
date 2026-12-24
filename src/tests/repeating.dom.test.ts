@@ -153,17 +153,17 @@ describe('found by the bug hunt of beta.11 and beta.12', () => {
   it('Undo right after saving times that started the timer takes back both', async () => {
     const { service, repo, texts, add } = await fixture(at(4, 13)); const task = await repo.create('Shift'); const note = service.daily.path('2026-03-04'); await add(note, '');
     await service.recurrence(task.id, daily, undefined, [{ start: '08:00', end: '17:00' }]); expect((await repo.read(task.id)).time_tracking_started_at).not.toBeNull(); expect(texts.get(note)).toContain('[/] Shift');
-    await service.undo(); expect(Notice.instances.at(-1)!.message).toBe('Organized changes undone. Created notes are preserved.');
+    await service.undo(); expect(Notice.instances.at(-1)!.text).toBe('Changes undone: Created notes are preserved.');
     expect(await repo.read(task.id)).toMatchObject({ recurring: false, recurrence_times: [], time_tracking_started_at: null }); expect(texts.get(note)).toBe('');
     // Planning a later day for an undated task, with Undo, too.
-    const later = await repo.create('Later'); await service.addPlanned(later.id, block(5, 9, 10)); await service.undo(); expect(Notice.instances.at(-1)!.message).toBe('Organized changes undone. Created notes are preserved.');
+    const later = await repo.create('Later'); await service.addPlanned(later.id, block(5, 9, 10)); await service.undo(); expect(Notice.instances.at(-1)!.text).toBe('Changes undone: Created notes are preserved.');
   });
   it('the morning part of a night block is changed for the day the block starts on', async () => {
     const { service, repo, view } = await viewed(); const task = await repo.create('Night'); await service.recurrence(task.id, daily, undefined, [{ start: '22:00', end: '02:00' }]);
     view.tab = 'Calendar'; view.selectedDate = '2026-03-05'; view.calendarMode = 'Day'; await view.render(); await flush();
     const morning = view.contentEl.querySelector<HTMLElement>('.organized-block')!; morning.click(); const ask = Modal.instances.at(-1) as unknown as ChoiceModal; expect(ask.message).toContain('Change only 2026-03-04');
     button(ask.contentEl, 'This day').click(); await (Modal.instances.at(-1) as unknown as SessionModal).edit.remove!(); await flush();
-    expect(await repo.read(task.id)).toMatchObject({ recurrence_skips: ['2026-03-04'], planned_sessions: [] }); expect(Notice.instances.map(n => n.message).join('|')).not.toContain('no longer exists');
+    expect(await repo.read(task.id)).toMatchObject({ recurrence_skips: ['2026-03-04'], planned_sessions: [] }); expect(Notice.instances.map(n => n.text).join('|')).not.toContain('no longer exists');
   });
   it('scheduling with a time the day already has does not plan it twice', async () => {
     const { repo, service } = await fixture(); const task = await repo.create('Twice'); await repo.update(task.id, t => ({ ...t, scheduled: '2026-03-05', planned_sessions: [block(5, 10, 11), block(5, 14, 15)] }));
@@ -184,7 +184,7 @@ describe('found by the bug hunt of beta.13', () => {
     await add(tomorrow, ''); const old = await repo.create('Old'); await add(note, `- [ ] Old <!--organized:${old.id}-->`); await repo.update(old.id, t => ({ ...t, planned_sessions: [block(4, 20, 21)] }));
     const task = await repo.create('Later'); await service.scheduleTask(task.id, '2026-03-04'); await service.addPlanned(task.id, block(4, 8, 9)); await service.addPlanned(task.id, block(4, 15, 16));
     const line = (await repo.occurrences(task.id)).find(o => o.file.path === note)!; await service.marker({ file: line.file, line: line.tasks[0] }, '>');
-    expect(await repo.read(task.id)).toMatchObject({ scheduled: '2026-03-05', planned_sessions: [block(4, 8, 9), block(5, 15, 16)] }); expect(Notice.instances.map(n => (n.message as unknown as HTMLElement).textContent ?? n.message).join('|')).toContain('moved from 2026-03-04 to 2026-03-05');
+    expect(await repo.read(task.id)).toMatchObject({ scheduled: '2026-03-05', planned_sessions: [block(4, 8, 9), block(5, 15, 16)] }); expect(Notice.instances.map(n => n.text).join('|')).toContain('moved from 2026-03-04 to 2026-03-05');
     await service.applyPlanning(at(4, 15)); expect((await repo.read(task.id)).time_tracking_started_at).toBeNull(); expect(texts.get(note)).toContain('[>] Later'); expect(texts.get(tomorrow)).toContain('[ ] Later');
     await service.undo(); expect((await repo.read(task.id)).planned_sessions).toEqual([block(4, 8, 9), block(4, 15, 16)]);
     // Carried over by itself the next morning: what was planned for the day before stays there, as its record.

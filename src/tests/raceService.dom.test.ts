@@ -46,7 +46,7 @@ describe("Undo", () => {
     Notice.instances.length = 0;
     for (const file of [a, b]) { const changes: any[] = []; const before = h.texts.get(file.path)!; await h.service.edit(file, before, `${before}!`, changes); h.service.summarize(changes, "Changed"); }
     press(0); await new Promise(done => setTimeout(done)); expect([h.texts.get("A.md"), h.texts.get("B.md")]).toEqual(["a1", "b1!"]);
-    press(0); await new Promise(done => setTimeout(done)); expect(Notice.instances.at(-1)!.message).toBe("No change is left to take back."); expect(h.texts.get("B.md")).toBe("b1!");
+    press(0); await new Promise(done => setTimeout(done)); expect(Notice.instances.at(-1)!.text).toBe("Nothing changed: No change is left to take back."); expect(h.texts.get("B.md")).toBe("b1!");
     await h.service.undo(); expect(h.texts.get("B.md")).toBe("b1");
   });
 });

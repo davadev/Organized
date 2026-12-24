@@ -100,7 +100,7 @@ describe("changing a priority from outside the note reorders its list", () => {
   });
   it("leaves the order alone when sorting is off, and survives a note that changed underneath", async () => {
     const off = await setup("none"); await off.h.service.setPriority(off.target.id, "high"); expect(off.order()).toEqual(["Low one", "Mid one", "Target"]); expect((await off.h.repo.read(off.target.id)).priority).toBe("high");
-    const busy = await setup(); const write = (await import("vitest")).vi.spyOn(busy.h.repo, "write").mockRejectedValue(Error("concurrent")); Notice.instances.length = 0; await busy.h.service.setPriority(busy.target.id, "high"); expect(write).toHaveBeenCalled(); expect(String(Notice.instances.at(-1)?.message)).toContain("could not be reordered"); expect((await busy.h.repo.read(busy.target.id)).priority).toBe("high");
+    const busy = await setup(); const write = (await import("vitest")).vi.spyOn(busy.h.repo, "write").mockRejectedValue(Error("concurrent")); Notice.instances.length = 0; await busy.h.service.setPriority(busy.target.id, "high"); expect(write).toHaveBeenCalled(); expect(String(Notice.instances.at(-1)?.text)).toContain("not reordered"); expect((await busy.h.repo.read(busy.target.id)).priority).toBe("high");
     const away = await setup(); const other: any = await away.h.add("Other.md", "- [ ] Elsewhere"); await away.h.service.setPriority(away.target.id, "high", { file: other, line: { line: 0 } as any }); expect(away.h.texts.get(other.path)).toBe("- [ ] Elsewhere"); expect(away.order()).toEqual(["Low one", "Mid one", "Target"]);
     const gone = await setup(); await gone.h.service.setPriority((await gone.h.repo.create("Unlisted")).id, "low"); expect(gone.order()).toEqual(["Low one", "Mid one", "Target"]);
   });
@@ -170,7 +170,7 @@ describe("project sections and start date", () => {
     const h = harness(); const task = await h.repo.create("Work"); const note = `${h.repo.projectFolder()}/Work.md`; const line = `- [ ] Work <!--organized:${task.id}-->`;
     const text = `---\norganized_type: project\n---\n## Ongoing\n${line}\n\n## Ongoing\n${line}\n`; await h.add(note, text);
     await h.service.status(task.id, "canceled"); const after = h.texts.get(note)!; expect(parseTasks(after).filter(t => t.id === task.id)).toHaveLength(1); expect((await h.repo.read(task.id)).status).toBe("canceled");
-    expect(Notice.instances.some(n => String(n.message).includes("identical lines"))).toBe(true);
+    expect(Notice.instances.some(n => n.text.includes("identical lines"))).toBe(true);
     // A copy with something nested under it is not touched, and the change is refused as before.
     const other = await h.repo.create("Kept"); const keep = `- [ ] Kept <!--organized:${other.id}-->`; const nested = `---\norganized_type: project\n---\n${keep}\n${keep}\n\t- [ ] child\n`; await h.add(`${h.repo.projectFolder()}/Kept.md`, nested);
     await expect(h.service.status(other.id, "completed")).rejects.toThrow("is on 2 lines"); expect(h.texts.get(`${h.repo.projectFolder()}/Kept.md`)).toBe(nested);

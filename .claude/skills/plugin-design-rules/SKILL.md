@@ -24,6 +24,9 @@ description: Starter design and code rules for an Obsidian plugin that each prev
 - Do not rebuild the DOM per keystroke in a search/filter input (it closes the phone keyboard).
 - On narrow screens, explicitly stack setting labels and controls and cap their gap; host flex-wrap defaults can strand controls far below their descriptions.
 
+## Notices
+- Show every notice with `notify(title, detail?, { duration, undo })` from `src/notice.ts`, never `new Notice`: a short title that says what happened (no full stop), the explanation in the detail line, Undo only when there is something to take back. `notice.dom.test.ts` pins this.
+
 ## Mobile / platform
 - Never auto-download large data at startup (a startup download once caused an iOS crash loop).
 - Node-only modules (`fs`, `path`, `electron`) require `"isDesktopOnly": true`; `check-release` enforces it.

@@ -11,7 +11,7 @@ export function versionCompare(a: string, b: string): number {
 export class DataSafety {
   readonly folder: string;
   writable = true;
-  constructor(readonly adapter: DataAdapter, folder: string, readonly version: string, readonly notify: (message: string) => void) { this.folder = normalizePath(folder); }
+  constructor(readonly adapter: DataAdapter, folder: string, readonly version: string, readonly notify: (title: string, detail: string) => void) { this.folder = normalizePath(folder); }
   async atomicWrite(path: string, data: string): Promise<void> {
     const target = normalizePath(path); const temp = normalizePath(`${target}.tmp`);
     try { await this.adapter.write(temp, data); await this.adapter.rename(temp, target); }
@@ -34,7 +34,7 @@ export class DataSafety {
         const data = snapshot.data;
         if (previous !== null && typeof this.adapter.process === "function") await this.adapter.process(dataPath, current => { if (current !== previous) throw new Error("Settings changed during restore; preserved. Retry on next restart."); return data; });
         else await this.atomicWrite(dataPath, data);
-        await this.adapter.remove(pending); this.notify("Organized settings restored. Task Markdown was not changed.");
+        await this.adapter.remove(pending); this.notify("Settings restored", "Your notes and tasks were not changed.");
       }
       const current = normalizePath(`${this.folder}/data.json`);
       if (!(await this.adapter.exists(current))) return;
@@ -42,11 +42,11 @@ export class DataSafety {
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Settings are not a supported object.");
       const raw = object(parsed); const previous = typeof raw.writerVersion === "string" ? raw.writerVersion : "0.0.0";
       if (versionCompare(previous, this.version) > 0 || (typeof raw.schemaVersion === "number" && raw.schemaVersion > 1)) {
-        this.writable = false; this.notify("Newer Organized settings detected. Writes are paused. Use 'Restore compatible settings backup' and restart, or reinstall the newer beta."); return;
+        this.writable = false; this.notify("Organized is paused", "Newer Organized settings detected, so nothing is written. Use 'Restore compatible settings backup' and restart, or reinstall the newer beta."); return;
       }
       if (previous !== this.version) await this.snapshot("upgrade");
     } catch (error) {
-      this.writable = false; this.notify(`Settings backup/restore failed; writes paused, notes untouched: ${String(error)}`);
+      this.writable = false; this.notify("Organized is paused", `Settings backup/restore failed, so nothing is written. Your notes are untouched. ${String(error)}`);
     }
   }
   async snapshot(kind: string): Promise<void> {
@@ -81,7 +81,7 @@ export class DataSafety {
     for (const file of files) {
       const snapshot = object(JSON.parse(await this.adapter.read(file)));
       if (typeof snapshot.version === "string" && versionCompare(snapshot.version, this.version) <= 0 && typeof snapshot.data === "string") {
-        await this.atomicWrite(normalizePath(`${this.folder}/restore-pending.json`), file.slice(file.lastIndexOf("/") + 1)); this.notify("Compatible settings restore queued. Restart Obsidian to apply it. Current settings will be backed up first."); return;
+        await this.atomicWrite(normalizePath(`${this.folder}/restore-pending.json`), file.slice(file.lastIndexOf("/") + 1)); this.notify("Settings restore queued", "Restart Obsidian to apply it. Current settings will be backed up first."); return;
       }
     }
     throw new Error("No compatible settings backup is available.");

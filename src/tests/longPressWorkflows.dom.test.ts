@@ -86,7 +86,7 @@ describe('[+] adds a subtask', () => {
     const s = await withTasks(1, ([id]) => line(' ', id)); const pick = vi.spyOn(s.plugin, 'pickTask').mockResolvedValue(); Notice.instances.length = 0;
     const other: any = await s.h.add('Daily/2026-01-02.md', line('+', s.tasks[0].id));
     await s.plugin.trigger({ file: other, line: parseTasks(line('+', s.tasks[0].id))[0] });
-    expect(Notice.instances.at(-1)?.message).toContain('Open the note'); expect(pick).not.toHaveBeenCalled(); expect(rows(s.text())).toHaveLength(1); s.done();
+    expect(Notice.instances.at(-1)?.text).toContain('Open the note'); expect(pick).not.toHaveBeenCalled(); expect(rows(s.text())).toHaveLength(1); s.done();
   });
 });
 
@@ -183,6 +183,6 @@ describe('Reading view through the real service', () => {
   });
   it('writes nothing for a plain todo whose line moved since the page was rendered, and reports it', async () => {
     const r = await reading(() => '- [ ] Plain'); r.h.texts.set(r.file.path, '# moved\n- [ ] Plain'); Notice.instances.length = 0; await r.press(title('x'));
-    expect(r.h.texts.get(r.file.path)).toBe('# moved\n- [ ] Plain'); expect(Notice.instances.at(-1)?.message).toContain('Task context changed'); r.plugin.onunload();
+    expect(r.h.texts.get(r.file.path)).toBe('# moved\n- [ ] Plain'); expect(Notice.instances.at(-1)?.text).toContain('Task context changed'); r.plugin.onunload();
   });
 });

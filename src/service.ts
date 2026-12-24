@@ -1,4 +1,5 @@
-import { Notice, TFile } from "obsidian";
+import { TFile } from "obsidian";
+import { notify } from "./notice";
 import { rebuildProject } from "./projectNotes";
 import { BLOCKED_MARKER, descendants, duplicateRepeats, fixIndent, identicalCopies, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortAll, sortTasks, TaskLine, taskText } from "./codec";
 import { DailyNotes } from "./daily";
@@ -44,7 +45,7 @@ export class TaskService {
   /** Takes back the last change shown in a notice, or (from the button of a notice) the change that notice is about, also when a newer one was made since. */
   async undo(changes = this.undoChanges, renames = this.undoRenames): Promise<void> {
     await this.repo.serial(async () => {
-      if (!changes.length && !renames.length) { new Notice("No change is left to take back."); return; }
+      if (!changes.length && !renames.length) { notify("Nothing changed", "No change is left to take back."); return; }
       const failures: string[] = [];
       // Emptied first: a second tap on Undo finds nothing left to do.
       for (const c of changes.splice(0).reverse()) {
@@ -54,18 +55,14 @@ export class TaskService {
         try { await this.repo.renameNote(rename.file, rename.from); } catch { failures.push(rename.from); }
       }
       this.changed();
-      new Notice(failures.length ? `Undo preserved concurrent edits in: ${failures.join(", ")}` : "Organized changes undone. Created notes are preserved.");
+      if (failures.length) notify("Not everything was undone", `Undo preserved concurrent edits in: ${failures.join(", ")}`); else notify("Changes undone", "Created notes are preserved.");
     });
   }
   summarize(changes: Change[], title: string, detail = "", renames: { file: TFile; from: string }[] = []): void {
     this.undoChanges = changes; this.undoRenames = renames;
     const notes = new Set(changes.map(c => c.file.path)).size;
-    const fragment = createFragment();
-    const notice = fragment.createDiv({ cls: "organized-notice" });
-    notice.createDiv({ cls: "organized-notice-title", text: title });
-    notice.createDiv({ cls: "organized-notice-detail", text: detail || `${notes} ${notes === 1 ? "note" : "notes"} updated.` });
-    if (changes.length || renames.length) notice.createEl("button", { text: "Undo", cls: "organized-notice-undo" }).addEventListener("click", () => { void this.undo(changes, renames).catch(report); });
-    new Notice(fragment, 12000); this.changed();
+    const undo = () => { void this.undo(changes, renames).catch(report); };
+    notify(title, detail || `${notes} ${notes === 1 ? "note" : "notes"} updated.`, { duration: 12000, ...(changes.length || renames.length ? { undo } : {}) }); this.changed();
   }
   async resolve(context: Context): Promise<{ text: string; line: TaskLine }> {
     const text = await this.repo.readText(context.file);
@@ -149,7 +146,7 @@ export class TaskService {
         moved.add(child.id); count++;
       } catch { failed.push(child.title); }
     }
-    if (failed.length) new Notice(`Could not move ${plural(failed.length, "subtask")} with “${parent.title}”: ${failed.join(", ")}. Their lines were preserved.`);
+    if (failed.length) notify(`Could not move ${plural(failed.length, "subtask")}`, `Not moved with “${parent.title}”: ${failed.join(", ")}. Their lines were preserved.`);
     if (count && source === "manual") this.summarize(changes, `${kind === "forward" ? "Forwarded" : "Scheduled"} with subtasks`, `“${parent.title}” and ${plural(count, "open subtask")} moved to ${date}.`);
   }
   /** Schedules a task by id. `time`, when given, also sets that block aside on the day (see `addPlanned`). */
@@ -291,7 +288,7 @@ export class TaskService {
       }
       await this.moveSubtaskDays(child, from, to, changes, seen);
     }
-    if (failed.length) new Notice(`Could not move ${plural(failed.length, "subtask")} to ${to}: ${failed.join(", ")}. They keep ${from}.`);
+    if (failed.length) notify(`Could not move ${plural(failed.length, "subtask")} to ${to}`, `${failed.join(", ")}. They keep ${from}.`);
   }
   /**
    * Writes each day's planned times after the task's todo in that day's note, today's and later (earlier days are history), so the note reads right without the plugin. Only
@@ -323,10 +320,10 @@ export class TaskService {
       // A todo in today's (or an earlier) note that is the task's only line stays: it may be the one the person wrote there, and the task would be left with no line where they work.
       // A later day's only line is the plan's own copy and goes.
       if (oldDate <= localDate() && occurrences.length === 1 && candidates.length === 1 && candidates[0].tasks.length === 1) return;
-      if (candidates.length === 1 && candidates[0].tasks.length > 1) { new Notice(onTwoLines((await this.repo.read(id)).title, candidates[0].file.path, candidates[0].tasks.length, "Neither line there was removed; delete the ones you no longer need.")); return; }
+      if (candidates.length === 1 && candidates[0].tasks.length > 1) { tellTwoLines((await this.repo.read(id)).title, candidates[0].file.path, candidates[0].tasks.length, "Neither line there was removed; delete the ones you no longer need."); return; }
       if (candidates.length !== 1 || candidates[0].tasks.length !== 1 || candidates[0].tasks[0].marker !== " " || candidates[0].tasks[0].repeat) throw new Error("Missing or ambiguous previous destination.");
       const old = candidates[0]; await this.edit(old.file, old.text, removeUnique(old.text, id), changes);
-    } catch { new Notice("Previous scheduled occurrence is missing, ambiguous or changed. Preserved existing lines; use the references list to repair."); }
+    } catch { notify("Old todo not removed", "The previous scheduled occurrence is missing, ambiguous or changed. Existing lines are preserved; use the references list to repair."); }
   }
   private isProjectFile(file: TFile): boolean { return this.repo.isProjectNote(file) || file.path.startsWith(`${this.repo.projectFolder()}/`); }
   /** Takes away the extra copies of a todo that read exactly alike (what two synced devices leave behind), so a status change is not refused for them. Copies that differ are left for the person. Returns whether it wrote. No Undo: the status change that follows rewrites the same lines. */
@@ -336,7 +333,7 @@ export class TaskService {
       const drop = identicalCopies(note.text, task.id, context?.file.path === note.file.path ? context.line.line : undefined); if (!drop.length) continue;
       try { await this.edit(note.file, note.text, removeLines(note.text, drop)); files.push(note.file.path); } catch { /* The copies stay, and the change is refused as before. */ }
     }
-    if (files.length) new Notice(`“${task.title}” was on identical lines in ${files.join(", ")}; the extra ones were removed.`);
+    if (files.length) notify("Extra lines removed", `“${task.title}” was on identical lines in ${files.join(", ")}.`);
     return files.length > 0;
   }
   /**
@@ -357,7 +354,7 @@ export class TaskService {
     const twice = found.find(counts);
     if (twice) {
       if (context) await this.clean(context, markerOf(before)).catch(() => undefined);
-      throw new Error(onTwoLines(before.title, twice.file.path, twice.tasks.length, "Delete one copy, then change its status again."));
+      throw new Error(`“${before.title}” is on ${twice.tasks.length} lines in ${twice.file.path}. Delete one copy, then change its status again.`);
     }
     await this.applyStatus(id, status, context, undefined, status === "blocked" ? t => this.blockedBy(t, blocked) : undefined);
     if ((status !== "completed" && status !== "canceled") || before.status === status || before.recurring) return;
@@ -375,7 +372,7 @@ export class TaskService {
   private async unblockForPlan(id: string, changes?: Change[]): Promise<void> {
     const task = await this.repo.read(id); if (task.status !== "blocked") return;
     await this.applyStatus(id, "open", undefined, changes);
-    new Notice(`“${task.title}” is no longer blocked: it has planned time now.`);
+    notify("No longer blocked", `“${task.title}” has planned time now.`);
   }
   private async cascadeStatus(parent: Task, status: Status, changes: Change[], seen: Set<string>): Promise<string[]> {
     const changed: string[] = [];
@@ -424,7 +421,7 @@ export class TaskService {
     if (!title.trim() || /[\r\n]/.test(title)) throw new Error("Use a nonempty, single-line title.");
     const old = await this.repo.read(id); await this.repo.update(id, t => ({ ...t, title: title.trim() }));
     for (const occurrence of await this.repo.occurrences(id)) {
-      if (occurrence.tasks.length > 1) { new Notice(onTwoLines(title.trim(), occurrence.file.path, occurrence.tasks.length, "Delete one copy, then rename the task again.")); continue; }
+      if (occurrence.tasks.length > 1) { tellTwoLines(title.trim(), occurrence.file.path, occurrence.tasks.length, "Delete one copy, then rename the task again."); continue; }
       await this.edit(occurrence.file, occurrence.text, replaceTask(occurrence.text, occurrence.tasks[0], { title: title.trim(), times: shownTimes(old, occurrence.tasks[0]) }));
     }
     await this.nameNote(id);
@@ -477,12 +474,12 @@ export class TaskService {
     for (const occurrence of await this.repo.occurrences(childId)) {
       // A note that holds either task twice is left as it is: which line to indent under which is unclear.
       const parents = parseTasks(occurrence.text).filter(t => t.id === parentId).length; const doubled = occurrence.tasks.length > 1 ? child : parents > 1 ? parent : null;
-      if (doubled) { new Notice(onTwoLines(doubled.title, occurrence.file.path, doubled === child ? occurrence.tasks.length : parents, "Delete one copy, then make it a subtask again.")); continue; }
+      if (doubled) { tellTwoLines(doubled.title, occurrence.file.path, doubled === child ? occurrence.tasks.length : parents, "Delete one copy, then make it a subtask again."); continue; }
       const after = nestUnder(occurrence.text, childId, parentId, true, unit) ?? fixIndent(occurrence.text, childId, parentId, unit); if (after === null) continue;
       await this.edit(occurrence.file, occurrence.text, after, changes); notes++;
     }
     if (notes) this.summarize(changes, "Subtask indented", `“${child.title}” now sits under “${parent.title}” in ${plural(notes, "note")}.`);
-    else if (result === "already") new Notice("It is already a subtask of that task."); else this.changed();
+    else if (result === "already") notify("Nothing changed", "It is already a subtask of that task."); else this.changed();
   }
   /**
    * Indents todos under their parents wherever a parent's `subtasks` list says so and both are in one note but the subtask is still at the top of its list
@@ -527,7 +524,7 @@ export class TaskService {
   async repairSubtasks(file: TFile): Promise<void> {
     const parents = parentIds(await this.repo.readText(file)); let fixed = await this.syncSubtasks(new Map(), parents);
     for (const id of new Set([...parents.values()])) if (id && await this.dropLinks(id, link => !this.repo.fileOfLink(link))) fixed++;
-    new Notice(fixed ? `Repaired ${plural(fixed, "subtask list")} for the todos in this note.` : "The subtasks of the todos in this note are already in order."); this.changed();
+    if (fixed) notify(`Repaired ${plural(fixed, "subtask list")}`, "They match the todos in this note again."); else notify("Nothing to repair", "The subtasks of the todos in this note are already in order."); this.changed();
   }
   async priority(context: Context, priority: Priority): Promise<void> {
     const { line } = await this.resolve(context); if (!line.id) throw new Error("Attach the task first.");
@@ -539,7 +536,7 @@ export class TaskService {
     const task = await this.repo.update(id, t => ({ ...t, priority }));
     if (this.repo.settings().sortScope !== "none") {
       if (context) await this.resort(context.file, task);
-      else for (const occurrence of await this.repo.occurrences(id)) await this.resort(occurrence.file, task).catch(() => new Notice(`Priority saved, but ${occurrence.file.path} could not be reordered safely (it changed while sorting). Set the priority again to retry.`));
+      else for (const occurrence of await this.repo.occurrences(id)) await this.resort(occurrence.file, task).catch(() => notify("Priority saved, note not reordered", `${occurrence.file.path} changed while sorting. Set the priority again to retry.`));
     }
     this.changed();
   }
@@ -814,10 +811,7 @@ export class TaskService {
     await this.dropGone(tasks, gone);
     if (removed) { this.changed(); }
     if (removed || failed.length) {
-      const fragment = createFragment();
-      fragment.createDiv({ cls: "organized-notice-title", text: "Expired tasks cleaned up" });
-      fragment.createDiv({ cls: "organized-notice-detail", text: `${removed} task${removed === 1 ? "" : "s"} moved to Obsidian's trash and unlinked${failed.length ? ` · ${failed.length} cleanup${failed.length === 1 ? " was" : "s were"} incomplete; task notes were preserved` : ""}.` });
-      new Notice(fragment, 12000);
+      notify("Expired tasks cleaned up", `${removed} task${removed === 1 ? "" : "s"} moved to Obsidian's trash and unlinked${failed.length ? ` · ${failed.length} cleanup${failed.length === 1 ? " was" : "s were"} incomplete; task notes were preserved` : ""}.`, { duration: 12000 });
     }
   }
   async projects(id: string, projects: string[]): Promise<void> {
@@ -831,8 +825,8 @@ export class TaskService {
     for (const removed of task.projects.filter(p => !projects.includes(p))) {
       const file = this.repo.file(removed);
       if (file) { const text = await this.repo.readText(file); const lines = parseTasks(text).filter(t => t.id === id).length;
-        if (lines > 1) new Notice(onTwoLines(task.title, removed, lines, "The project is unlinked; neither line there was removed, so delete them by hand."));
-        else try { await this.edit(file, text, removeUnique(text, id)); } catch { new Notice(`Could not safely unlink ${removed}; occurrence preserved for repair.`); } }
+        if (lines > 1) tellTwoLines(task.title, removed, lines, "The project is unlinked; neither line there was removed, so delete them by hand.");
+        else try { await this.edit(file, text, removeUnique(text, id)); } catch { notify("Todo not removed from the project note", `Could not safely unlink ${removed}; its todo is preserved for repair.`); } }
     }
     await this.repo.update(id, t => ({ ...t, projects })); this.changed();
   }
@@ -1038,11 +1032,11 @@ export class TaskService {
     const renames: { file: TFile; from: string }[] = []; const failed: string[] = [];
     if (!plan.length) return { renames, failed };
     await backup({ renames: plan.map(({ from, to }) => ({ from, to })) });
-    const progress = plan.length > 50 ? new Notice(`Naming task notes after their titles… 0 of ${plan.length}`, 0) : null;
+    const progress = plan.length > 50 ? notify("Naming task notes after their titles…", `0 of ${plan.length}`, { duration: 0 }) : null;
     try {
       for (const [index, item] of plan.entries()) {
         try { await this.repo.renameNote(item.file, item.to); renames.push({ file: item.file, from: item.from }); } catch { failed.push(item.title); }
-        if (progress && (index + 1) % 10 === 0) progress.setMessage(`Naming task notes after their titles… ${index + 1} of ${plan.length}`);
+        if (progress && (index + 1) % 10 === 0) progress.update(`${index + 1} of ${plan.length}`);
       }
     } finally { progress?.hide(); }
     return { renames, failed };
@@ -1130,7 +1124,7 @@ export class TaskService {
     if (this.repo.isTaskRecord(file.path)) throw new Error("Choose a regular note, not a task note.");
     const text = await this.repo.readText(file);
     const todos = parseTasks(text).filter(t => !t.id && t.marker === " " && t.title);
-    if (!todos.length) { new Notice("No unchecked todos to convert in this note."); return; }
+    if (!todos.length) { notify("Nothing to convert", "No unchecked todos to convert in this note."); return; }
     const count = `${todos.length} unchecked todo${todos.length === 1 ? "" : "s"}`;
     if (!(await this.confirm(`Convert ${count} in ${file.path} into Organized tasks?`, "Convert todos", "Convert"))) return;
     // The note may change while the prompt is open; check before creating task notes that a stale write would orphan.
@@ -1141,7 +1135,7 @@ export class TaskService {
       lines[todo.line] = taskText(todo, { id: task.id, repeat: false });
     }
     await this.edit(file, text, lines.join("\n")); await this.syncSubtasks(parentIds(text), parentIds(lines.join("\n")));
-    this.changed(); new Notice(`Converted ${count} into Organized tasks.`);
+    this.changed(); notify("Todos converted", `Converted ${count} into Organized tasks.`);
   }
   /**
    * The reverse of converting: turn the linked checkboxes in `files` back into plain todos (the text and state stay, the hidden id and
@@ -1158,7 +1152,7 @@ export class TaskService {
       if (todos.length) found.push({ file, text, todos });
     }
     const count = found.reduce((sum, item) => sum + item.todos.length, 0);
-    if (!count) { new Notice(`No linked tasks to convert back in ${scope}.`); return; }
+    if (!count) { notify("Nothing to convert", `No linked tasks to convert back in ${scope}.`); return; }
     const noun = `${count} linked task${count === 1 ? "" : "s"} in ${found.length} note${found.length === 1 ? "" : "s"}`;
     if (!(await this.confirm(`Turn ${noun} back into plain todos? The checkboxes keep their text and state. Recurrence stops. The task notes (descriptions, notes, tracked time) and project notes are not changed: they stay as ordinary Markdown files, and you can undo this right afterwards.`, "Convert back to todos", "Convert"))) return;
     const changes: Change[] = [];
@@ -1195,7 +1189,7 @@ export class TaskService {
    */
   async retireTasks(raw: RetireOptions, backup: (files: { path: string; before: string }[], extra: Record<string, unknown>) => Promise<string>, now = Date.now()): Promise<void> {
     const o = normalizeRetire(raw); const scan = await this.scanRetire(); const chosen = selectTasks(scan.tasks, o, now);
-    if (!chosen.length) { new Notice("No tasks match, so nothing was retired."); return; }
+    if (!chosen.length) { notify("Nothing was retired", "No tasks match."); return; }
     const folder = this.repo.settings().taskFolder;
     const names = o.notes === "rename" ? planNames(chosen.filter(task => scan.unnamed.has(task.id)), folder, this.repo.app.vault.getMarkdownFiles().map(f => f.path)) : new Map<string, string>();
     const saved = new Map<string, string>();
@@ -1206,10 +1200,10 @@ export class TaskService {
     const backupPath = await backup([...saved].map(([path, before]) => ({ path, before })), { renames: [...names].map(([id, to]) => ({ from: this.repo.taskPath(id), to })) });
     const changes: Change[] = []; const renames: { file: TFile; from: string }[] = []; const failed: string[] = [];
     let renamed = 0, stripped = 0, trashed = 0, done = 0, todos = 0; const gone = new Set<string>();
-    const progress = new Notice(`Retiring tasks… 0 of ${chosen.length}`, 0);
+    const progress = notify("Retiring tasks…", `0 of ${chosen.length}`, { duration: 0 });
     try {
       for (const [index, listed] of chosen.entries()) {
-        progress.setMessage(`Retiring tasks… ${index} of ${chosen.length}`);
+        progress.update(`${index} of ${chosen.length}`);
         const note = this.repo.taskFile(listed.id); let from: string | null = null;
         try {
           if (!note) throw new Error(`Task note missing for ${listed.id}`);
@@ -1249,7 +1243,7 @@ export class TaskService {
    
     const failedNames = failed.slice(0, 3).join(", ");
     const detail = `${done} of ${plural(chosen.length, "task")} retired · ${plural(todos, "todo")} unlinked${renamed ? ` · ${renamed} renamed` : ""}${stripped ? ` · ${stripped} stripped` : ""}${trashed ? ` · ${trashed} moved to Obsidian's trash` : ""}${failed.length ? ` · ${failed.length} left unchanged (${failedNames})` : ""}. Old text saved in note-backups (${backupPath.split("/").pop()}).`;
-    if (trashed) { this.undoChanges = []; this.undoRenames = []; new Notice(`${detail} Trashed task notes can be restored from Obsidian's trash; Undo is not offered because it would relink todos to them.`, 20000); this.changed(); }
+    if (trashed) { this.undoChanges = []; this.undoRenames = []; notify("Tasks retired", `${detail} Trashed task notes can be restored from Obsidian's trash; Undo is not offered because it would relink todos to them.`, { duration: 20000 }); this.changed(); }
     else this.summarize(changes, "Tasks retired", detail, renames);
   }
   /** Ends a task's repeat rule without touching any daily note, and records the change so Undo gives the rule back. */
@@ -1330,8 +1324,8 @@ export class TaskService {
   }
 }
 /** What to say when a note holds a task on more than one line: which line is meant is unclear, so that note was left as it was. */
-export function onTwoLines(title: string, path: string, count: number, advice: string): string { return `“${title}” is on ${count} lines in ${path}. ${advice}`; }
+function tellTwoLines(title: string, path: string, count: number, advice: string): void { notify(`“${title}” is on ${count} lines`, `They are in ${path}. ${advice}`); }
 /** The first two titles and how many more there are, so a notice stays short however many tasks it is about. */
 function firstFew(titles: string[]): string { return titles.length > 3 ? `${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more` : titles.join(", "); }
-export function report(error: unknown): void { new Notice(`Organized: ${error instanceof Error ? error.message : String(error)}`, 10000); }
+export function report(error: unknown): void { notify("Organized could not do this", error instanceof Error ? error.message : String(error), { duration: 10000 }); }
 export function byPriority(tasks: Task[]): Task[] { return [...tasks].sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority)); }

@@ -66,7 +66,7 @@ describe("repository and explicit task actions", () => {
     await h.service.schedule(context, '2026-01-02'); expect(parseTasks(h.texts.get('Daily/2026-01-02.md')!)).toHaveLength(1); expect((await h.repo.read(task.id)).movement_history).toHaveLength(1);
     await h.service.schedule(context, '2026-01-03'); expect(h.texts.get('Daily/2026-01-02.md')).not.toContain(task.id); expect((await h.repo.read(task.id)).movement_history[1].kind).toBe('reschedule');
     h.texts.set('Daily/2026-01-03.md', h.texts.get('Daily/2026-01-03.md')! + `\n- [ ] Duplicate <!--organized:${task.id}-->`);
-    await h.service.schedule(context, '2026-01-04'); expect(h.texts.get('Daily/2026-01-03.md')).toContain('Duplicate'); expect(Notice.instances.at(-1)?.message).toBe(`“${task.title}” is on 2 lines in Daily/2026-01-03.md. Neither line there was removed; delete the ones you no longer need.`);
+    await h.service.schedule(context, '2026-01-04'); expect(h.texts.get('Daily/2026-01-03.md')).toContain('Duplicate'); expect(Notice.instances.at(-1)?.text).toBe(`“${task.title}” is on 2 lines: They are in Daily/2026-01-03.md. Neither line there was removed; delete the ones you no longer need.`);
     const plain: any = await h.add('Plain.md', '- [<] unlinked'); await expect(h.service.schedule({ file: plain, line: parseTasks('- [<] unlinked')[0] }, '2026-01-02')).rejects.toThrow('Attach');
   });
   it("unschedules: the date goes, the scheduled-away todo reopens and the copy on the scheduled day is removed", async () => {
@@ -77,7 +77,7 @@ describe("repository and explicit task actions", () => {
     expect((await h.repo.read(task.id)).scheduled).toBeNull(); expect(h.texts.get(file.path)).toContain('[ ] Unplan'); expect(h.texts.get('Daily/2026-01-02.md')).not.toContain(task.id);
     expect((await h.repo.read(task.id)).movement_history).toHaveLength(1);
     const kept = await h.repo.create('Edited'); await h.repo.update(kept.id, t => ({ ...t, scheduled: '2026-02-01' })); await h.add('Daily/2026-02-01.md', `- [ ] Edited <!--organized:${kept.id}-->\n- [ ] Edited again <!--organized:${kept.id}-->`);
-    await h.service.unschedule(kept.id); expect(h.texts.get('Daily/2026-02-01.md')).toContain('Edited again'); expect(Notice.instances.at(-1)?.message).toBe('“Edited” is on 2 lines in Daily/2026-02-01.md. Neither line there was removed; delete the ones you no longer need.');
+    await h.service.unschedule(kept.id); expect(h.texts.get('Daily/2026-02-01.md')).toContain('Edited again'); expect(Notice.instances.at(-1)?.text).toBe('“Edited” is on 2 lines: They are in Daily/2026-02-01.md. Neither line there was removed; delete the ones you no longer need.');
   });
   it("forwards from daily and undated notes; active timers keep their original timestamp", async () => {
     const h = harness(); const task = await h.repo.create('Timer'); await h.repo.update(task.id, t => ({ ...t, status: 'in_progress', time_tracking_started_at: '2026-01-01T00:00:00Z' }));
@@ -125,7 +125,7 @@ describe("repository and explicit task actions", () => {
   });
   it("preserves concurrent edits during undo and missing-section cancellation", async () => {
     const h = harness(); const task = await h.repo.create('Repeat'); await h.add('Daily/2099-01-01.md'); await h.service.recurrence(task.id, DAILY);
-    h.texts.set('Daily/2099-01-01.md', 'Concurrent user change'); await h.service.undo(); expect(h.texts.get('Daily/2099-01-01.md')).toBe('Concurrent user change'); expect(Notice.instances.at(-1)?.message).toContain('concurrent');
+    h.texts.set('Daily/2099-01-01.md', 'Concurrent user change'); await h.service.undo(); expect(h.texts.get('Daily/2099-01-01.md')).toBe('Concurrent user change'); expect(Notice.instances.at(-1)?.text).toContain('concurrent');
     h.setSettings({ missingSection: 'ask' }); h.confirm.mockResolvedValue(false);
     const file: any = await h.add('Missing.md'); await expect(h.service.insert(file, { ...task, daily_note_section_path: [{ level: 1, text: 'Work', ordinal: 0 }] }, ' ', false)).rejects.toThrow('canceled'); expect(h.texts.get('Missing.md')).toBe('');
     h.confirm.mockResolvedValue(true); await h.service.insert(file, { ...task, daily_note_section_path: [{ level: 1, text: 'Work', ordinal: 0 }] }, ' ', false); expect(h.texts.get('Missing.md')).toContain('# Work');
@@ -230,8 +230,8 @@ describe("repository and explicit task actions", () => {
     expect(lines[2]).toMatch(/^  - \[ \] Nested <!--organized:[a-zA-Z0-9_-]{8,80}-->$/);
     expect(lines.slice(3, 8)).toEqual(['- [x] Done', '- [/] Active', '- [ ] Linked <!--organized:task1234-->', '- [ ] ', 'prose']);
     expect((await h.repo.list()).map(t => t.title).sort()).toEqual(['First', 'Nested']);
-    expect(h.changed).toHaveBeenCalledOnce(); expect(Notice.instances.at(-1)?.message).toContain('Converted 2 unchecked todos');
-    h.confirm.mockClear(); await h.service.convertTodos(file); expect(h.confirm).not.toHaveBeenCalled(); expect(Notice.instances.at(-1)?.message).toContain('No unchecked todos');
+    expect(h.changed).toHaveBeenCalledOnce(); expect(Notice.instances.at(-1)?.text).toContain('Converted 2 unchecked todos');
+    h.confirm.mockClear(); await h.service.convertTodos(file); expect(h.confirm).not.toHaveBeenCalled(); expect(Notice.instances.at(-1)?.text).toContain('No unchecked todos');
     const single: any = await h.add('Single.md', '- [ ] Only one'); h.confirm.mockResolvedValueOnce(true); await h.service.convertTodos(single); expect(h.confirm).toHaveBeenLastCalledWith('Convert 1 unchecked todo in Single.md into Organized tasks?', 'Convert todos', 'Convert');
   });
   it("turns linked tasks back into plain todos, keeps task notes, can be undone and refuses stale notes", async () => {
@@ -246,7 +246,7 @@ describe("repository and explicit task actions", () => {
     expect(h.texts.get('One.md')).toBe('# Work\n- [x] Alpha\n- [/] Beta\n- [ ] Plain\n'); expect(h.texts.get('Two.md')).toBe('- [ ] Alpha\r\n  - [ ] Nested\r\n'); expect(h.texts.get('Three.md')).toBe('- [ ] Nothing linked\nProse mentioning <!--organized:abc--> is not a task line.\n');
     expect((await h.repo.list()).map(t => t.title).sort()).toEqual(['Alpha', 'Beta']);
     await h.service.undo(); expect(h.texts.get('One.md')).toContain(`<!--organized:${a.id}-->`); expect(h.texts.get('Two.md')).toContain('<!--organized:repeat-->');
-    h.confirm.mockClear(); await h.service.unlinkTasks([untouched], 'this note'); expect(h.confirm).not.toHaveBeenCalled(); expect(Notice.instances.at(-1)?.message).toBe('No linked tasks to convert back in this note.');
+    h.confirm.mockClear(); await h.service.unlinkTasks([untouched], 'this note'); expect(h.confirm).not.toHaveBeenCalled(); expect(Notice.instances.at(-1)?.text).toBe('Nothing to convert: No linked tasks to convert back in this note.');
     h.confirm.mockImplementationOnce(async () => { h.texts.set('Two.md', `${h.texts.get('Two.md')}edited\n`); return true; });
     await expect(h.service.unlinkTasks([second], 'this note')).rejects.toThrow('changed while confirming');
     const single: any = await h.add('Single.md', `- [ ] One <!--organized:${a.id}-->`); h.confirm.mockResolvedValueOnce(true); await h.service.unlinkTasks([single], 'this note'); expect(h.confirm).toHaveBeenLastCalledWith(expect.stringContaining('Turn 1 linked task in 1 note back'), 'Convert back to todos', 'Convert');
@@ -304,7 +304,7 @@ describe("repository and explicit task actions", () => {
     await h.service.marker(fresh(), 'r'); expect((await h.repo.read(task.id)).recurring).toBe(false); await h.service.recurrence(task.id, DAILY, fresh()); expect((await h.repo.read(task.id)).recurring).toBe(true);
     await h.service.marker({ file, line: parseTasks('- [k] Visual')[0] }, 'k'); expect((await h.repo.list())).toHaveLength(1);
     await expect(h.service.priority({ file, line: parseTasks('- [!] Plain')[0] }, 'low')).rejects.toThrow();
-    report(Error('Visible')); report('String error'); expect(Notice.instances.at(-1)?.message).toContain('String error');
+    report(Error('Visible')); report('String error'); expect(Notice.instances.at(-1)?.text).toContain('String error');
     expect(byPriority([{ ...task, priority: 'none' }, { ...task, priority: 'high' }]).map(t => t.priority)).toEqual(['high', 'none']);
   });
   it("recognizes custom nested daily paths strictly and opens/creates only on action", async () => {
@@ -323,7 +323,7 @@ describe("repository and explicit task actions", () => {
     const task = await h.repo.create('Scheduled'); await h.service.scheduleTask(task.id, '2026-01-03');
     const text = h.texts.get('Daily/2026-01-03.md')!; expect(text).toContain('# 2026-01-03'); expect(text).toContain(`- [ ] Scheduled <!--organized:${task.id}-->`);
     h.setSettings({ dailyTemplate: 'Templates/Missing.md' }); Notice.instances.length = 0;
-    await h.service.daily.ensure('2026-01-04'); expect(h.texts.get('Daily/2026-01-04.md')).toBe(''); expect(Notice.instances.at(-1)?.message).toContain('Templates/Missing.md');
+    await h.service.daily.ensure('2026-01-04'); expect(h.texts.get('Daily/2026-01-04.md')).toBe(''); expect(Notice.instances.at(-1)?.text).toContain('Templates/Missing.md');
     h.setSettings({ dailyTemplate: '' }); await h.service.daily.ensure('2026-01-05'); expect(h.texts.get('Daily/2026-01-05.md')).toBe('');
   });
   it('keeps project notes out of task-record scans and moves linked projects into the project folder without overwriting', async () => {

@@ -13,7 +13,7 @@ async function loaded() {
   vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] }); const h = harness(); const plugin = new Organized(h.app, { id: "organized", name: "Organized", author: "davadev", version: "0.0.0", minAppVersion: "1.7.2", description: "", isDesktopOnly: false }) as any; await plugin.onload();
   return { h, plugin };
 }
-const said = (n: { message: unknown }) => String((n.message as { textContent?: string }).textContent ?? n.message);
+const said = (n: Notice) => n.text;
 
 const row = (id: string, section = 'Open', over: Partial<ProjectRow> = {}): ProjectRow => ({ id, marker: ' ', title: `Task ${id}`, section, parent: null, ...over });
 const line = (id: string, marker = ' ') => `- [${marker}] Task ${id} <!--organized:${id}-->`;

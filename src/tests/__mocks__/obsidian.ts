@@ -230,6 +230,11 @@ export class Notice {
   /** Milliseconds the notice stays (0 = until dismissed), as passed by the caller. */
   duration?: number;
   constructor(message: string | DocumentFragment, duration?: number) { this.message = message; this.duration = duration; Notice.instances.push(this); }
+  /** What the person reads: the title, then the detail line, without the button. */
+  get text(): string {
+    if (typeof this.message === "string") return this.message;
+    return [...this.message.querySelectorAll(".organized-notice-title, .organized-notice-detail")].map(el => el.textContent).join(": ");
+  }
   setMessage(message: string) { this.message = message; }
   hide() {}
 }
