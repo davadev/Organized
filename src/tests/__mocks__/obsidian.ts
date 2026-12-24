@@ -236,6 +236,9 @@ export class Notice {
     return [...this.message.querySelectorAll(".organized-notice-title, .organized-notice-detail")].map(el => el.textContent).join(": ");
   }
   setMessage(message: string) { this.message = message; }
+  /** Obsidian's own buttons on this notice, as label and callback. */
+  buttons: { label: string; run: () => void }[] = [];
+  addButton(label: string, run: () => void) { this.buttons.push({ label, run }); return this; }
   hide() {}
 }
 export class ItemView extends Component {
@@ -281,7 +284,7 @@ export class Menu {
   addItem(build: (item: MenuItem) => void): this { const item = new MenuItem(); build(item); this.items.push(item); return this; }
   showAtPosition(at: { x: number; y: number }): this { this.at = at; Menu.last = this; return this; }
 }
-export const Platform = { isMobile: false, isIosApp: false, isAndroidApp: false };
+export const Platform = { isMobile: false, isPhone: false, isIosApp: false, isAndroidApp: false };
 /** Like the app's: forward slashes, no doubled, leading or trailing slash. */
 export function normalizePath(p: string): string {
   const n = p.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "");

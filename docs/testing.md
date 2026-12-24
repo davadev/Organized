@@ -108,7 +108,7 @@ Native interface changes documents, menus and notices, and the host shim cannot 
 2. Choose **Projects**, tick one and tap outside: the project is linked and the checkbox is as it was. Repeat without ticking: only the checkbox is put back. Close **Priority**, **Add time** and **Convert to note** with a tap outside: the checkbox is as it was.
 3. With the keyboard up in a note, open the Organized side panel: the keyboard goes away.
 4. From the side panel, open the project picker and search: the last project and **Save links** can be reached.
-5. Press **Undo** in a notice. Then choose a command with nothing to do (*Convert unchecked todos to tasks* in a note without todos): the notice has a bold title and a smaller line, without a button or an empty gap.
+5. Press **Undo** in a notice. Get a notice while the side panel is open: with Native interface on, all of it is visible above the panel and the note. Then choose a command with nothing to do (*Convert unchecked todos to tasks* in a note without todos): the notice has a title and a line below it, without a button or an empty gap.
 6. Open the settings of Organized and change the daily-note source: title, layout and swiping back still work.
 7. Scroll the side panel to its end: the last row clears the navigation bar.
 8. Under Settings → Interface, add **Open inspector** and **Schedule task…** to the navigation bar and the editor toolbar: each shows its own icon, and the panel's is a ticked list, not a calendar.
