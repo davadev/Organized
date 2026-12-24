@@ -28,6 +28,7 @@ description: Starter design and code rules for an Obsidian plugin that each prev
 - Show every notice with `notify(title, detail?, { duration, undo })` from `src/notice.ts`, never `new Notice`: a short title that says what happened (no full stop), the explanation in the detail line, Undo only when there is something to take back. `notice.dom.test.ts` pins this.
 
 ## Mobile / platform
+- Give a `SuggestModal` no frame of our own (`decorate` is for `Modal` only): Obsidian lays its lists out edge to edge on a phone, and our width left them narrow and off centre. Style only the rows.
 - Never auto-download large data at startup (a startup download once caused an iOS crash loop).
 - Node-only modules (`fs`, `path`, `electron`) require `"isDesktopOnly": true`; `check-release` enforces it.
 - Do not raise `minAppVersion` or use newer API without checking the iOS install path.

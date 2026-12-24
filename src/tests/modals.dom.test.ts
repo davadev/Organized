@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import { installObsidianDom } from "./__mocks__/obsidianDom";
-import { TaskPicker, PriorityPicker, ConfirmModal, ProjectPicker, SessionModal, BudgetModal, ProjectBudgetModal, NoteConversionModal, OnboardingModal, RetireModal, KEEP_AS_TODO } from "../modals";
+import { TaskPicker, PriorityPicker, RepairPicker, ConfirmModal, ProjectPicker, SessionModal, BudgetModal, ProjectBudgetModal, NoteConversionModal, OnboardingModal, RetireModal, KEEP_AS_TODO } from "../modals";
 import { newTask } from "../model";
 import { harness, sessionFields } from "./harness";
 import { Notice, Setting } from "./__mocks__/obsidian";
@@ -14,6 +14,12 @@ const decorated = (modal: { modalEl: HTMLElement; containerEl: HTMLElement }) =>
   expect(modal.containerEl.classList.contains("organized-modal-host")).toBe(true);
 };
 describe("native task, date, source and project modals", () => {
+  it("leaves the frame of a search list to Obsidian, which lays it out from edge to edge on a phone", () => {
+    const { app } = harness();
+    for (const list of [new TaskPicker(app, [], async () => undefined), new PriorityPicker(app, async () => undefined), new RepairPicker(app, [])]) {
+      list.open(); expect([...list.modalEl.classList, ...list.containerEl.classList].filter(name => name.startsWith("organized-"))).toEqual([]); list.close();
+    }
+  });
   it("puts the text typed before it opened back in the search box, after Obsidian cleared it, and filters by it", async () => {
     const h = harness(); const picker = new TaskPicker(h.app, [newTask("Clean kitchen", "task1234")], async () => undefined, "c", true);
     const filtered = vi.fn(); picker.inputEl.addEventListener("input", filtered);
@@ -24,7 +30,6 @@ describe("native task, date, source and project modals", () => {
     const h = harness(); const task = newTask('A task', 'task1234'); const scheduled = { ...task, id: 'task5678', title: 'Later', scheduled: '2026-01-01' }; const choose = vi.fn(async () => undefined);
     const picker = new TaskPicker(h.app, [task, scheduled], choose);
     expect(picker.inputEl.value).toBe(''); expect(picker.getSuggestions('')).toEqual([task, scheduled]); expect(picker.getSuggestions('task')).toEqual([task, 'task']); expect(picker.getSuggestions('  ')).toEqual([task, scheduled]);
-    decorated(picker);
     const host = createDiv(); picker.renderSuggestion(task, host); expect(host.textContent).toContain('open · none'); expect(host.textContent).not.toContain(task.id); picker.renderSuggestion(scheduled, host); expect(host.textContent).toContain('2026-01-01'); picker.renderSuggestion('new', host); expect(host.textContent).toContain('Create new task');
     // A recurring task keeps status open; while its timer runs it is in progress.
     const timed = createDiv(); picker.renderSuggestion({ ...task, recurring: true, time_tracking_started_at: '2026-01-01T09:00:00.000Z' }, timed); expect(timed.textContent).toContain('in progress · none'); const idle = createDiv(); picker.renderSuggestion({ ...task, recurring: true }, idle); expect(idle.textContent).toContain('open · none');

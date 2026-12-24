@@ -16,7 +16,7 @@ import { renderShot } from "./whatsNew/renderShot";
 import { renderFigure } from "./onboardingFigures";
 import { describePreview, losesNote, normalizeRetire, retirePreview, type RetireOptions, type RetireScan } from "./retire";
 
-/** Share the compact inspector surface with native modal chrome. */
+/** Share the compact inspector surface with native modal chrome. Not for the search lists (`SuggestModal`): Obsidian lays those out itself, on a phone from edge to edge, and a width of ours leaves them narrow and off centre. */
 function decorate(modal: Modal): void {
   modal.modalEl?.addClass("organized-modal-window");
   // Top-align the host so a mobile keyboard cannot cover the modal's actions.
@@ -33,7 +33,7 @@ export function isKeepAsTodo(value: TaskChoice): value is typeof KEEP_AS_TODO {
 export class TaskPicker extends SuggestModal<TaskChoice> {
   readonly markdown = new Component();
   constructor(app: App, readonly tasks: Task[], readonly choose: (choice: TaskChoice) => Promise<void>, private readonly query = "", readonly allowTodo = false, readonly allowCreate = true) {
-    super(app); this.markdown.load(); decorate(this); this.setPlaceholder("Find an existing task or create a new one"); this.inputEl.value = query;
+    super(app); this.markdown.load(); this.setPlaceholder("Find an existing task or create a new one"); this.inputEl.value = query;
   }
   /** Obsidian clears the search box while it opens the dialog, so what was typed into the todo before it opened (its first letter) is put back and the list filtered by it. */
   onOpen(): void {
@@ -62,7 +62,7 @@ export class TaskPicker extends SuggestModal<TaskChoice> {
 export class PriorityPicker extends SuggestModal<Priority> {
   private chosen = false;
   /** `cancelled` runs when it closes with nothing chosen. */
-  constructor(app: App, readonly choose: (priority: Priority) => Promise<void>, readonly cancelled?: () => void) { super(app); decorate(this); this.setPlaceholder("Choose priority"); }
+  constructor(app: App, readonly choose: (priority: Priority) => Promise<void>, readonly cancelled?: () => void) { super(app); this.setPlaceholder("Choose priority"); }
   getSuggestions(query: string): Priority[] { return PRIORITIES.filter(p => p.includes(query.toLowerCase())); }
   renderSuggestion(value: Priority, el: HTMLElement): void { el.setText(value[0].toUpperCase() + value.slice(1)); }
   onChooseSuggestion(value: Priority): void { this.chosen = true; void this.choose(value).catch(report); }
@@ -73,7 +73,7 @@ export class PriorityPicker extends SuggestModal<Priority> {
 export interface Repair { title: string; text: string; run: () => Promise<unknown> }
 /** The repairs in one list, so each does not need a command of its own. */
 export class RepairPicker extends SuggestModal<Repair> {
-  constructor(app: App, readonly repairs: Repair[]) { super(app); decorate(this); this.setPlaceholder("Choose what to repair"); }
+  constructor(app: App, readonly repairs: Repair[]) { super(app); this.setPlaceholder("Choose what to repair"); }
   getSuggestions(query: string): Repair[] { const q = query.trim().toLowerCase(); return this.repairs.filter(r => `${r.title} ${r.text}`.toLowerCase().includes(q)); }
   renderSuggestion(value: Repair, el: HTMLElement): void {
     el.addClass("organized-suggestion"); el.createDiv({ cls: "organized-suggestion-title", text: value.title }); el.createDiv({ cls: "organized-suggestion-meta", text: value.text });
