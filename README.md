@@ -150,6 +150,8 @@ A project is an ordinary note that Organized has been told is a project. To atta
 1. Change the checkbox to `[j]` (`- [j] Plan the launch`). A picker opens with your projects.
 2. Tick one or more, then press **Save links** or just close the picker: what you ticked is kept either way. The checkbox goes back to its normal state, and the project shows on the todo and in the **Projects** tab.
 
+**Project notes in a mess?** If a sync left a project note with doubled, missing or misplaced todos, let the sync finish and run the command **Rebuild project notes from their tasks…** on one device. Every project that still has an open task gets its note rebuilt from the tasks linked to it: each task once, under the heading for its status, finished ones included. A project note that is missing is created again. Color, budgets and your own text stay; text and todos that stood under a status heading but belong to no task of the project are collected under *Kept from the old note*. The tasks themselves are not changed, the old text is saved in the plugin folder (`note-backups`), and the notice has Undo.
+
 Writing `[[Launch]]` in the todo's text does not do this: that is an ordinary link and nothing more. To use a note you already have as a project, add one property to it (in Obsidian's Properties view, or at the top of the file):
 
 ```yaml
