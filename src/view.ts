@@ -19,6 +19,8 @@ import { MirrorError } from "./device";
 
 const sameHeading = (a: Section, b: Section): boolean => a.level === b.level && a.text === b.text && a.ordinal === b.ordinal;
 export const VIEW_TYPE = "organized-inspector";
+/** A ticked box beside a list. Not a calendar: Obsidian's own daily-note command has one, and on a phone both can be buttons without a name. */
+export const PLUGIN_ICON = "list-todo";
 export type Tab = "Calendar" | "Task" | "Projects" | "Favorites";
 export const CALENDAR_MODES = ["Month", "Week", "Day"] as const;
 export type CalendarMode = typeof CALENDAR_MODES[number];
@@ -77,7 +79,7 @@ export class OrganizedInspectorView extends ItemView {
   constructor(leaf: WorkspaceLeaf, readonly owner: Organized) { super(leaf); }
   getViewType(): string { return VIEW_TYPE; }
   getDisplayText(): string { return "Organized"; }
-  getIcon(): string { return "calendar-check"; }
+  getIcon(): string { return PLUGIN_ICON; }
   onOpen(): Promise<void> {
     // On a phone the panel is a drawer over the note, so a keyboard the note left up only hides the panel.
     this.registerEvent(this.app.workspace.on("layout-change", () => this.dismissKeyboard()));
