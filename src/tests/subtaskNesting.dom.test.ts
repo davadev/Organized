@@ -110,7 +110,4 @@ describe("fixing missing indentation once after updating", () => {
     h.texts.set(`${h.app.vault.configDir}/app.json`, JSON.stringify({ useTab: true, tabSize: 2 })); expect(await h.repo.indentUnit()).toBe("\t");
     h.texts.set(`${h.app.vault.configDir}/app.json`, "not json"); expect(await h.repo.indentUnit()).toBe("\t"); h.texts.delete(`${h.app.vault.configDir}/app.json`); expect(await h.repo.indentUnit()).toBe("\t");
   });
-  it("has a command that runs it again", async () => {
-    const { plugin } = await loaded(); const nest = vi.spyOn(plugin, "nestSubtasks").mockResolvedValue(undefined as never); (plugin as any).commands.find((c: any) => c.id === "nest-subtasks").callback(); await flush(); expect(nest).toHaveBeenCalledWith(true);
-  });
 });

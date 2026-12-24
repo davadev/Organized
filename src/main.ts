@@ -12,7 +12,7 @@ import { formatMinutes } from "./sessions";
 import { plansIn } from "./plans";
 import { budgetUse, overlap, PERIOD_LABELS, plannable, projectUse } from "./planning";
 import { loadRole, MirrorError, Role } from "./device";
-import { BlockedModal, ConfirmModal, isKeepAsTodo, ScheduleModal, NoteConversionModal, OnboardingModal, PriorityPicker, ProjectPicker, RecurrencePicker, RetireModal, SessionModal, TaskPicker, WhatsNewModal } from "./modals";
+import { BlockedModal, ConfirmModal, isKeepAsTodo, ScheduleModal, NoteConversionModal, OnboardingModal, PriorityPicker, ProjectPicker, RecurrencePicker, RetireModal, SessionModal, TaskPicker, WhatsNewModal, type Repair, RepairPicker } from "./modals";
 import { notesOfLine, notesToShow, ReleaseNote } from "./whatsNew/releaseNotes";
 import { OrganizedInspectorView, PLUGIN_ICON, VIEW_TYPE } from "./view";
 import { OrganizedSettingsTab } from "./settings";
@@ -80,14 +80,10 @@ export default class Organized extends Plugin {
       this.addCommand({ id: "convert-todos", icon: "copy-check", name: "Convert unchecked todos to tasks", editorCallback: (_editor, view) => { if (view.file) void this.convertTodos(view.file).catch(report); } });
       this.addCommand({ id: "unlink-note-tasks", icon: "unlink", name: "Convert tasks in this note back to todos", editorCallback: (_editor, view) => { if (view.file) void this.run(() => this.service.unlinkTasks([view.file!], "this note")).catch(report); } });
       this.addCommand({ id: "add-subtask", icon: "corner-down-right", name: "Add subtask", editorCallback: (editor, view) => { if (view.file) void this.addSubtask(editor, view.file).catch(report); } });
-      this.addCommand({ id: "repair-subtasks", icon: "wrench", name: "Repair subtask links in this note", editorCallback: (_editor, view) => { const file = view.file; if (file) void this.run(() => this.service.repairSubtasks(file)).catch(report); } });
+      this.addCommand({ id: "repair", icon: "wrench", name: "Repair tasks and notes…", callback: () => { new RepairPicker(this.app, this.repairs()).open(); } });
       this.addCommand({ id: "add-recurring-today", icon: "repeat", name: "Add missing recurring and scheduled tasks to this daily note", callback: () => { void this.addMissingRecurring(); } });
       this.addCommand({ id: "carry-left-behind", icon: "forward", name: "Carry left-behind tasks to today", callback: () => { void this.carryLeftBehind(); } });
-      this.addCommand({ id: "remove-duplicate-repeats", icon: "copy-minus", name: "Remove duplicate recurring lines in this note", editorCallback: (_editor, view) => { if (view.file) void this.removeDuplicates(view.file); } });
-      this.addCommand({ id: "nest-subtasks", icon: "list-tree", name: "Indent subtasks under their parents", callback: () => { void this.run(() => this.nestSubtasks(true)).catch(report); } });
-      this.addCommand({ id: "rebuild-projects", icon: "folder-sync", name: "Rebuild project notes from their tasks…", callback: () => { void this.rebuildProjects().catch(report); } });
       this.addCommand({ id: "retire-tasks", icon: "archive", name: "Retire tasks…", callback: () => { this.retireTasks(); } });
-      this.addCommand({ id: "rename-task-notes", icon: "text-cursor-input", name: "Rename task notes to their titles", callback: () => { void this.run(() => this.migrateTaskNoteNames(true)).catch(report); } });
       this.addCommand({ id: "show-onboarding", icon: "graduation-cap", name: "Show onboarding card", callback: () => { this.showOnboarding(false); } });
       this.addCommand({ id: "show-whats-new", icon: "sparkles", name: "Show what's new", callback: () => { this.showWhatsNew(); } });
       this.addCommand({ id: "undo", icon: "history", name: "Undo the last change shown in a notice", callback: () => { void this.service.undo().catch(report); } });
@@ -267,7 +263,7 @@ export default class Organized extends Plugin {
     this.settings.taskNoteNamesMigrated = true; this.saveSettings(false);
     if (!result.renames.length && !result.failed.length) { if (again) notify("Nothing to rename", "Every task note already carries its title."); return; }
     const count = result.renames.length;
-    this.service.summarize([], "Task notes renamed", `${count} task note${count === 1 ? "" : "s"} now carry the title of their todo. The planned names are saved in the plugin folder (note-backups). Update Organized on your other devices too: an older version looks for task notes by their id.${result.failed.length ? ` ${result.failed.length} could not be renamed and keep their id (${result.failed.join(", ")}); the command Rename task notes to their titles tries again.` : ""}`, result.renames);
+    this.service.summarize([], "Task notes renamed", `${count} task note${count === 1 ? "" : "s"} now carry the title of their todo. The planned names are saved in the plugin folder (note-backups). Update Organized on your other devices too: an older version looks for task notes by their id.${result.failed.length ? ` ${result.failed.length} could not be renamed and keep their id (${result.failed.join(", ")}); Rename task notes to their titles in the command Repair tasks and notes… tries again.` : ""}`, result.renames);
   }
   /** One-time (and on demand): indent todos under their parents where a parent's subtask list says so but the lines are not nested yet, after saving the old text of every note it changes. */
   async nestSubtasks(again = false): Promise<void> {
@@ -279,6 +275,19 @@ export default class Organized extends Plugin {
     if (!result.changes.length && !result.failed.length) { if (again) notify("Nothing to indent", "Every subtask is already indented under its parent."); return; }
     const notes = new Set(result.changes.map(c => c.file.path)).size;
     this.service.summarize(result.changes, "Subtasks indented", `${notes} note${notes === 1 ? "" : "s"} updated: subtasks now sit under their parents. The old text is saved in the plugin folder (note-backups).${result.failed.length ? ` ${result.failed.length} could not be updated and will be retried next start.` : ""}`);
+  }
+  /** Everything the repair command offers; the repairs of one note only while a note is open. */
+  private repairs(): Repair[] {
+    const file = this.app.workspace.getActiveFile();
+    const here: Repair[] = file?.extension === "md" ? [
+      { title: "Repair subtask links in this note", text: "After the note was edited where Organized was not running", run: () => this.run(() => this.service.repairSubtasks(file)) },
+      { title: "Remove duplicate recurring lines in this note", text: "After two devices filled the same daily note", run: () => this.removeDuplicates(file) },
+    ] : [];
+    return [...here,
+      { title: "Rebuild project notes from their tasks", text: "After a sync muddled project notes; asks first", run: () => this.rebuildProjects() },
+      { title: "Indent subtasks under their parents", text: "In every note where a subtask is not below its parent", run: () => this.run(() => this.nestSubtasks(true)) },
+      { title: "Rename task notes to their titles", text: "For task notes still named after an id", run: () => this.run(() => this.migrateTaskNoteNames(true)) },
+    ];
   }
   /** On demand: write project notes afresh from the tasks linked to them, for notes a sync has muddled. */
   async rebuildProjects(): Promise<void> {
@@ -336,7 +345,7 @@ export default class Organized extends Plugin {
     try {
       if (!this.service.daily.date(file.path)) return;
       const extra = duplicateRepeats(parseTasks(await this.repo.readText(file))).length;
-      if (extra) this.tellOnce("Duplicate recurring lines", `${file.path} has ${extra} duplicate recurring line${extra === 1 ? "" : "s"} (two devices filled it). Run "Remove duplicate recurring lines in this note" to clean up.`);
+      if (extra) this.tellOnce("Duplicate recurring lines", `${file.path} has ${extra} duplicate recurring line${extra === 1 ? "" : "s"} (two devices filled it). Run "Repair tasks and notes…" in that note and choose "Remove duplicate recurring lines".`);
     } catch { /* The note went away; nothing to say. */ }
   }
   private async removeDuplicates(file: TFile): Promise<void> {
