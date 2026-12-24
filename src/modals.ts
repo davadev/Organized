@@ -60,10 +60,14 @@ export class TaskPicker extends SuggestModal<TaskChoice> {
   onChooseSuggestion(value: TaskChoice): void { void this.choose(value).catch(report); }
 }
 export class PriorityPicker extends SuggestModal<Priority> {
-  constructor(app: App, readonly choose: (priority: Priority) => Promise<void>) { super(app); decorate(this); this.setPlaceholder("Choose priority"); }
+  private chosen = false;
+  /** `cancelled` runs when it closes with nothing chosen. */
+  constructor(app: App, readonly choose: (priority: Priority) => Promise<void>, readonly cancelled?: () => void) { super(app); decorate(this); this.setPlaceholder("Choose priority"); }
   getSuggestions(query: string): Priority[] { return PRIORITIES.filter(p => p.includes(query.toLowerCase())); }
   renderSuggestion(value: Priority, el: HTMLElement): void { el.setText(value[0].toUpperCase() + value.slice(1)); }
-  onChooseSuggestion(value: Priority): void { void this.choose(value).catch(report); }
+  onChooseSuggestion(value: Priority): void { this.chosen = true; void this.choose(value).catch(report); }
+  /** Obsidian closes the list before it reports the choice, so whether there was one is only known a moment later. */
+  onClose(): void { super.onClose(); window.setTimeout(() => { if (!this.chosen) this.cancelled?.(); }, 0); }
 }
 const REPEAT_UNITS: [Unit, string][] = [["day", "days"], ["week", "weeks"], ["month", "months"], ["year", "years"]];
 const PRESET_NAMES = { day: "Daily", weekdays: "Weekdays", week: "Weekly", month: "Monthly", year: "Yearly" };
@@ -394,10 +398,13 @@ export class ConfirmModal extends Modal {
   }
   onClose(): void { if (!this.settled) this.done(false); this.contentEl.empty(); }
 }
+/** Ticked projects are kept however the dialog closes (Save links, a tap outside, Esc, Back): on a phone a tap outside is how people say they are done. */
 export class ProjectPicker extends Modal {
   readonly selected: Set<string>;
+  private readonly before: ReadonlySet<string>;
+  private settled = false;
   private unfit: () => void = () => undefined;
-  constructor(app: App, readonly notes: string[], selected: string[], readonly save: (notes: string[]) => Promise<void>, readonly folder = "", readonly colorOf: (note: string) => string | null = () => null) { super(app); decorate(this); this.selected = new Set(selected); }
+  constructor(app: App, readonly notes: string[], selected: string[], readonly save: (notes: string[]) => Promise<void>, readonly folder = "", readonly colorOf: (note: string) => string | null = () => null, readonly cancelled?: () => void) { super(app); decorate(this); this.selected = new Set(selected); this.before = new Set(selected); }
   onOpen(): void {
     this.titleEl.setText("Link projects or topics"); this.contentEl.addClass("organized-modal");
     this.contentEl.createEl("label", { cls: "organized-modal-label", text: "Find or create a root note" });
@@ -432,7 +439,7 @@ export class ProjectPicker extends Modal {
         });
       }
     };
-    const saveLinks = () => { this.close(); void this.save([...this.selected]).catch(report); };
+    const saveLinks = () => { this.settled = true; this.close(); void this.save([...this.selected]).catch(report); };
     let saveButton: HTMLElement | null = null;
     search.addEventListener("input", paint); paint();
     search.addEventListener("keydown", event => {
@@ -451,7 +458,8 @@ export class ProjectPicker extends Modal {
       b.buttonEl.addEventListener("keydown", event => { tabFrom(event, b.buttonEl); if (event.key === "ArrowUp") { event.preventDefault(); (boxes().at(-1) ?? search).focus(); } });
     });
     // The on-screen keyboard covers the bottom of the window without shrinking it; keep the list inside what is left so every project can be scrolled to.
-    const viewport = window.visualViewport;
+    // The dialog may be in another document than the note (a phone's sidebar has its own since Obsidian 1.16), so it asks its own window.
+    const viewport = this.contentEl.win.visualViewport;
     if (viewport) {
       const fit = () => { const top = results.getBoundingClientRect().top - viewport.offsetTop; results.setCssProps({ "--organized-list-max": `${Math.max(120, Math.floor(viewport.height - top - 90))}px` }); };
       viewport.addEventListener("resize", fit); viewport.addEventListener("scroll", fit); fit();
@@ -461,7 +469,11 @@ export class ProjectPicker extends Modal {
     search.addEventListener("focus", () => this.modalEl.addClass("organized-keyboard-open"));
     search.focus();
   }
-  onClose(): void { this.unfit(); this.contentEl.empty(); }
+  onClose(): void {
+    this.unfit(); this.contentEl.empty(); if (this.settled) return; this.settled = true;
+    if (this.selected.size === this.before.size && [...this.selected].every(note => this.before.has(note))) this.cancelled?.();
+    else void this.save([...this.selected]).catch(report);
+  }
 }
 
 /** Enter in one of the dialog's fields does what its Save button does. */
@@ -478,11 +490,14 @@ export interface SessionEdit {
   save: (session: WorkSession, kind: SessionKind) => Promise<void>; remove?: () => Promise<void>; openTask?: () => Promise<void>;
   /** For a planned block that is over: turns it into worked time. */
   logWorked?: () => Promise<void>;
+  /** Runs when the dialog closes and no button was used. */
+  cancelled?: () => void;
   /** What planning this block comes to against the task's and its projects' budgets (see `budgetHint`), shown while the block is planned time. */
   budget?: (block: WorkSession) => string;
 }
 /** Adds or edits one block of time, worked or planned: the task, a start and an end, with the length shown as you type. */
 export class SessionModal extends Modal {
+  private settled = false;
   constructor(app: App, readonly edit: SessionEdit, readonly now = () => Date.now()) { super(app); decorate(this); }
   onOpen(): void {
     this.titleEl.setText(this.edit.heading); this.contentEl.addClass("organized-modal");
@@ -509,14 +524,15 @@ export class SessionModal extends Modal {
     const actions = new Setting(this.contentEl);
     actions.addButton(b => b.setButtonText("Save").setCta().onClick(() => {
       const { start: from, end: to } = read(); const problem = sessionProblem(from, to, this.now(), kind()); if (problem) { paint(); return; }
-      this.close(); void this.edit.save({ start: from!, end: to! }, kind()).catch(report);
+      const chosen = kind(); this.finish(() => this.edit.save({ start: from!, end: to! }, chosen));
     }));
-    if (this.edit.logWorked) { const log = this.edit.logWorked; actions.addButton(b => b.setButtonText("Log as worked").onClick(() => { this.close(); void log().catch(report); })); }
-    if (this.edit.openTask) { const open = this.edit.openTask; actions.addButton(b => b.setButtonText("Open task").onClick(() => { this.close(); void open().catch(report); })); }
-    if (this.edit.remove) { const remove = this.edit.remove; actions.addButton(b => { b.setButtonText("Delete").onClick(() => { this.close(); void remove().catch(report); }); b.buttonEl.addClass("mod-warning"); }); }
+    if (this.edit.logWorked) { const log = this.edit.logWorked; actions.addButton(b => b.setButtonText("Log as worked").onClick(() => this.finish(log))); }
+    if (this.edit.openTask) { const open = this.edit.openTask; actions.addButton(b => b.setButtonText("Open task").onClick(() => this.finish(open))); }
+    if (this.edit.remove) { const remove = this.edit.remove; actions.addButton(b => { b.setButtonText("Delete").onClick(() => this.finish(remove)); b.buttonEl.addClass("mod-warning"); }); }
     enterSaves(this.contentEl);
   }
-  onClose(): void { this.contentEl.empty(); }
+  private finish(action: () => Promise<void>): void { this.settled = true; this.close(); void action().catch(report); }
+  onClose(): void { this.contentEl.empty(); if (!this.settled) this.edit.cancelled?.(); }
 }
 
 const BUDGET_ROWS: [BudgetPeriod, string][] = [["total", "Whole project"], ["day", "Per day"], ["week", "Per week"], ["month", "Per month"]];
@@ -629,9 +645,12 @@ export interface NoteConversion {
   /** Set when the task has tracked time: the dialog says it stays on the calendar. */
   tracked?: string;
   convert: (options: { folder: string; tags: string[]; template: string | null; clash: "new" | "existing" }) => Promise<void>;
+  /** Runs when the dialog closes and no note is made. */
+  cancelled?: () => void;
 }
 /** Asks where a todo's standalone note goes (folder, tags, template) and what to do when a note of that name already exists. */
 export class NoteConversionModal extends Modal {
+  private settled = false;
   constructor(app: App, readonly conversion: NoteConversion) { super(app); decorate(this); }
   onOpen(): void {
     const { conversion } = this; this.titleEl.setText("Make a standalone note"); this.contentEl.addClass("organized-modal");
@@ -662,11 +681,11 @@ export class NoteConversionModal extends Modal {
     new Setting(this.contentEl).addButton(b => b.setButtonText("Cancel").onClick(() => this.close()))
       .addButton(b => b.setButtonText("Create note").setCta().onClick(() => {
         const spot = place(); if (!spot) { paint(); return; }
-        this.close(); void conversion.convert({ folder: folder.value.trim(), tags: cleanTags(tags.value), template: template.value || null, clash: spot.taken && clash.value === "existing" ? "existing" : "new" }).catch(report);
+        this.settled = true; this.close(); void conversion.convert({ folder: folder.value.trim(), tags: cleanTags(tags.value), template: template.value || null, clash: spot.taken && clash.value === "existing" ? "existing" : "new" }).catch(report);
       }));
     folder.focus();
   }
-  onClose(): void { this.contentEl.empty(); }
+  onClose(): void { this.contentEl.empty(); if (!this.settled) this.conversion.cancelled?.(); }
 }
 
 /** Writes `text` into `parent`; `like this` is shown as code. */

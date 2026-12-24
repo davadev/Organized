@@ -532,7 +532,7 @@ export class TaskService {
   }
   async priority(context: Context, priority: Priority): Promise<void> {
     const { line } = await this.resolve(context); if (!line.id) throw new Error("Attach the task first.");
-    const task = await this.repo.update(line.id, t => ({ ...t, priority })); await this.clean(context);
+    const task = await this.repo.update(line.id, t => ({ ...t, priority })); await this.clean(context, markerOf(task));
     await this.resort(context.file, task); this.changed();
   }
   /** Sets a priority from outside the note (the side panel): the task note changes, and so does the order of its list in the note, as with the editor's `!` marker. */

@@ -83,8 +83,10 @@ export class OrganizedInspectorView extends ItemView {
   }
   /** Puts away the note's keyboard while the panel is showing on a phone; an input in a dialog or in the panel itself is left alone. */
   dismissKeyboard(): void {
-    const doc = this.contentEl.doc; if (!doc.body.hasClass("is-phone") || !this.contentEl.isShown()) return;
-    const active = doc.activeElement as HTMLElement | null; if (active?.closest(".cm-editor") && !this.contentEl.contains(active)) active.blur();
+    // Since Obsidian 1.16 a phone's sidebar can be a document of its own, and the note's editor is then in the workspace's.
+    const docs = new Set([this.contentEl.doc, this.app.workspace.containerEl.doc]);
+    if (![...docs].some(doc => doc.body.hasClass("is-phone")) || !this.contentEl.isShown()) return;
+    for (const doc of docs) { const active = doc.activeElement as HTMLElement | null; if (active?.closest(".cm-editor") && !this.contentEl.contains(active)) active.blur(); }
   }
   onClose(): Promise<void> { this.renderId++; this.removeChild(this.markdown); this.contentEl.empty(); return Promise.resolve(); }
   async render(): Promise<void> {

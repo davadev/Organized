@@ -612,10 +612,10 @@ export default class Organized extends Plugin {
     const marker = context.line.marker; const id = context.line.id; if (!id) return;
     this.assertEditable(); this.context = context; this.selectedTaskId = id;
     if (marker === "<") await this.pickSchedule(await this.repo.read(id), context, true);
-    else if (marker === "!") new PriorityPicker(this.app, priority => this.run(() => this.service.priority(context, priority))).open();
-    else if (marker in SECTION_MARKERS) { await this.openInspector("Task", SECTION_MARKERS[marker]); await this.run(() => this.service.clean(context)); }
+    else if (marker === "!") new PriorityPicker(this.app, priority => this.run(() => this.service.priority(context, priority)), this.putBack(context)).open();
+    else if (marker in SECTION_MARKERS) { await this.openInspector("Task", SECTION_MARKERS[marker]); await this.run(async () => this.service.clean(context, markerOf(await this.repo.read(id)))); }
     else if (marker === PROJECT_MARKER) this.pickProjects(await this.repo.read(id), context);
-    else if (marker === NOTE_MARKER) this.convertToNote(await this.repo.read(id), context);
+    else if (marker === NOTE_MARKER) this.convertToNote(await this.repo.read(id), context, true);
     else if (marker === RECURRING_MARKER) this.pickRecurrence(await this.repo.read(id), context, true);
     else if (marker === TIME_MARKER) await this.addTime(await this.repo.read(id), context);
     else if (marker === SUBTASK_MARKER) await this.addSubtaskFromMarker(await this.repo.read(id), context);
@@ -687,7 +687,10 @@ export default class Organized extends Plugin {
     const initial = { kind: task.blocked_kind ?? "waiting" as const, days: task.blocked_interval_days ?? this.settings.blockedDefaultDays, mode: task.blocked_mode ?? this.settings.blockedDefaultMode };
     new BlockedModal(this.app, task.title, initial, setup => this.run(() => this.service.block(task.id, setup, context)), restore).open();
   }
-  /** The marker a task's own status shows (a running timer is `[/]`). */
+  /** For a dialog opened by a typed marker: closing it without a choice gives the todo the marker of its own status back (a running timer is `[/]`). Left in the note, Obsidian draws the letter as a ticked box. */
+  private putBack(context: Context): () => void {
+    return () => { void this.run(async () => this.service.clean(context, markerOf(await this.repo.read(context.line.id!)))); };
+  }
   /** `[+]`: puts the todo's own marker back, then adds an empty subtask under it as the command does. */
   private async addSubtaskFromMarker(task: Task, context: Context): Promise<void> {
     await this.run(() => this.service.clean(context, markerOf(task)));
@@ -695,12 +698,12 @@ export default class Organized extends Plugin {
     if (!active || active.file.path !== context.file.path) { new Notice("Open the note to add a subtask."); return; }
     await this.addSubtask(active.editor, active.file);
   }
-  /** Asks for a block of time on the todo, worked or planned (on the day of its daily note, or today), then puts the todo's own marker back. Cancelling leaves the `[t]` in place. */
+  /** Asks for a block of time on the todo, worked or planned (on the day of its daily note, or today), then puts the todo's own marker back. Cancelling puts the marker back as well. */
   private async addTime(task: Task, context: Context): Promise<void> {
     const at = (time: string) => new Date(`${this.service.daily.date(context.file.path) ?? localDate()}T${time}:00`).toISOString();
     const marker = markerOf(task);
     // One dialog for both: a block that has ended is time worked, one still to come is planned.
-    new SessionModal(this.app, { heading: "Add time", taskTitle: task.title, start: at("09:00"), end: at("10:00"), kind: null, budget: (hint => (block: WorkSession) => hint([...task.planned_sessions, block]))(await this.budgetHint(task)), save: async (next, kind) => { await this.run(() => kind === "planned" ? this.service.addPlanned(task.id, next) : this.service.addSession(task.id, next)); await this.run(() => this.service.clean(context, marker)); this.planningTick(); } }).open();
+    new SessionModal(this.app, { heading: "Add time", taskTitle: task.title, start: at("09:00"), end: at("10:00"), kind: null, budget: (hint => (block: WorkSession) => hint([...task.planned_sessions, block]))(await this.budgetHint(task)), save: async (next, kind) => { await this.run(() => kind === "planned" ? this.service.addPlanned(task.id, next) : this.service.addSession(task.id, next)); await this.run(() => this.service.clean(context, marker)); this.planningTick(); }, cancelled: this.putBack(context) }).open();
   }
   /** Folders offered for a standalone note. */
   noteFolders(): string[] { return this.app.vault.getAllLoadedFiles().filter(f => f instanceof TFolder && f.path !== "/").map(f => f.path).sort(); }
@@ -710,8 +713,8 @@ export default class Organized extends Plugin {
     const configured = plugins?.getPluginById?.("templates")?.instance?.options?.folder;
     return this.app.vault.getMarkdownFiles().filter(f => configured ? f.path.startsWith(`${configured}/`) : /(^|\/)templates?\//i.test(f.path)).map(f => f.path).sort();
   }
-  /** Asks where to put the task's standalone note, then replaces the task by a link to it. */
-  convertToNote(task: Task, context?: Context): void {
+  /** Asks where to put the task's standalone note, then replaces the task by a link to it. From a typed `[n]` (`typed`), cancelling puts the todo's own marker back. */
+  convertToNote(task: Task, context?: Context, typed = false): void {
     new NoteConversionModal(this.app, {
       title: task.title, folders: this.noteFolders(), folder: this.settings.noteFolder, templates: this.templateFiles(), exists: notePath => this.repo.file(notePath) !== null,
       tracked: task.work_sessions.length || task.time_tracking_started_at ? formatMinutes(Math.max(1, Math.floor(elapsed(task) / 60))) : undefined,
@@ -721,10 +724,11 @@ export default class Organized extends Plugin {
         if (this.selectedTaskId === task.id) this.selectedTaskId = null; if (this.context?.line.id === task.id) this.context = null;
         this.eachView(view => { view.module = ""; view.editingModule = ""; view.editingTitle = false; }); this.refresh();
       }),
+      cancelled: typed && context ? this.putBack(context) : undefined,
     }).open();
   }
   pickProjects(task: Task, context?: Context): void {
-    new ProjectPicker(this.app, this.repo.projectNotes(), task.projects, notes => this.run(async () => { await this.service.projects(task.id, notes); this.rememberProjects(notes); if (context) await this.service.clean(context); }), this.repo.projectFolder(), note => this.repo.projectColor(note)).open();
+    new ProjectPicker(this.app, this.repo.projectNotes(), task.projects, notes => this.run(async () => { await this.service.projects(task.id, notes); this.rememberProjects(notes); if (context) await this.service.clean(context, markerOf(await this.repo.read(task.id))); }), this.repo.projectFolder(), note => this.repo.projectColor(note), context && this.putBack(context)).open();
   }
   async saveModule(id: string, section: NoteSection, text: string): Promise<void> {
     const file = this.repo.taskFile(id); if (!file) throw new Error("Task note is missing.");

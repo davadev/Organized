@@ -78,6 +78,7 @@ export function installObsidianDom(): void {
   const g = globalThis as Record<string, unknown>;
   const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
   Object.defineProperty(proto, "doc", { configurable: true, get() { return (this as HTMLElement).ownerDocument; } });
+  Object.defineProperty(proto, "win", { configurable: true, get() { return (this as HTMLElement).ownerDocument.defaultView ?? window; } });
 
   g.createEl = (tag: string, info?: ElInfo) => make(tag, info);
   g.createDiv = (info?: ElInfo) => make("div", info);

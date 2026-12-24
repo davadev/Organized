@@ -30,6 +30,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.3.0",
+    title: "What's new in Organized 0.3.0",
+    intro: "Smoother choosing on a phone, and ready for Obsidian 1.16.",
+    items: [
+      { title: "Tick a project, tap outside, done", text: "The project picker keeps what you ticked however you close it: a tap outside, Back, Esc or Save links. Before, a tap outside dropped the choice and left the todo looking done. To undo a choice, open the picker again and untick it." },
+      { title: "Closing a dialog leaves the todo as it was", text: "Close Priority, Add time or Make a standalone note without choosing and the checkbox goes back to what it was. A task in progress also stays in progress when you set its projects or priority from the checkbox." },
+      { title: "Ready for Obsidian 1.16 on phones", text: "Obsidian's new phone interface can show the side panel separately from your note. The keyboard still makes way for the panel, and the project picker still fits above it." },
+    ],
+  },
+  {
     version: "0.2.0",
     title: "What's new in Organized 0.2.0",
     intro: "A new status for tasks that are stuck, and fixes for tasks that vanished, timers that ran on and statuses that flipped back.",

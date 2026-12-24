@@ -217,10 +217,10 @@ describe('plugin lifecycle and user-only editor actions', () => {
     await modal.setup.save([{ date: '2026-01-01', blocks: [] }]); expect(save).toHaveBeenCalledWith(task.id, [{ date: '2026-01-01', blocks: [] }], expect.objectContaining({ file })); modal.close();
     await plugin.repo.update(task.id, t => ({ ...t, scheduled: '2026-01-05' })); await plugin.trigger(context('<')); modal = Modal.instances.at(-1) as ScheduleModal; expect(modal.setup.earlier).toEqual(['2026-01-05']); await modal.setup.save([]); expect(save).toHaveBeenLastCalledWith(task.id, [], expect.objectContaining({ file })); modal.close();
     await plugin.repo.update(task.id, t => ({ ...t, scheduled: null }));
-    const priority = vi.spyOn(plugin.service, 'priority').mockResolvedValue(); await plugin.trigger(context('!')); const picker = Modal.instances.at(-1) as PriorityPicker; await picker.choose('high'); expect(priority).toHaveBeenCalled(); picker.close();
+    const priority = vi.spyOn(plugin.service, 'priority').mockResolvedValue(); await plugin.trigger(context('!')); const picker = Modal.instances.at(-1) as PriorityPicker; picker.onChooseSuggestion('high'); await flush(); expect(priority).toHaveBeenCalled(); picker.close();
     const open = vi.spyOn(plugin, 'openInspector').mockResolvedValue(); const clean = vi.spyOn(plugin.service, 'clean').mockResolvedValue(); for (const marker of ['a', 's']) await plugin.trigger(context(marker)); expect(open.mock.calls.map(c => c[1])).toEqual(['Description', 'Sources']); expect(clean).toHaveBeenCalledTimes(2);
     await plugin.trigger(context('s')); expect(open).toHaveBeenLastCalledWith('Task', 'Sources'); expect(clean).toHaveBeenCalledTimes(3);
-    await plugin.trigger(context('j')); const projects = Modal.instances.at(-1) as ProjectPicker; await projects.save(['Project.md']); expect((await plugin.repo.read(task.id)).projects).toEqual(['Project.md']); projects.close();
+    await plugin.trigger(context('j')); const projects = Modal.instances.at(-1) as ProjectPicker; projects.selected.add('Project.md'); projects.contentEl.querySelector('button')!.click(); await flush(); expect((await plugin.repo.read(task.id)).projects).toEqual(['Project.md']);
     await plugin.trigger(context('*')); expect((await plugin.repo.read(task.id)).starred).toBe(true);
     for (const marker of ['d', 'p', 'i', 'I', '?', '"', 'b', 'f']) await plugin.trigger(context(marker));
     expect(open).toHaveBeenCalledTimes(3); expect(clean).toHaveBeenCalledTimes(4); expect((await plugin.repo.read(task.id)).recurring).toBe(false);

@@ -122,6 +122,11 @@ describe("native task, date, source and project modals", () => {
       expect([...listeners.keys()].sort()).toEqual(['resize', 'scroll']); modal.close(); expect(listeners.size).toBe(0);
     } finally { Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true }); }
   });
+  it("measures the window the dialog is in, not the note's", () => {
+    const h = harness(); const viewport = { height: 300, offsetTop: 0, addEventListener: vi.fn(), removeEventListener: vi.fn() }; const modal = new ProjectPicker(h.app, ['Alpha.md'], [], async () => undefined);
+    Object.defineProperty(modal.contentEl, 'win', { value: { visualViewport: viewport } }); modal.open();
+    expect(modal.contentEl.querySelector<HTMLElement>('.organized-project-results')!.style.getPropertyValue('--organized-list-max')).toBe('210px'); expect(viewport.addEventListener).toHaveBeenCalledTimes(2); modal.close(); expect(viewport.removeEventListener).toHaveBeenCalledTimes(2);
+  });
   it("adds or edits a session with a live length, refuses a bad range and offers Open task and Delete when editing", async () => {
     const h = harness(); const at = (hour: number, min = 0) => new Date(2026, 2, 4, hour, min).toISOString(); const now = new Date(2026, 2, 4, 18, 0).getTime();
     const save = vi.fn(async () => undefined); const remove = vi.fn(async () => undefined); const open = vi.fn(async () => undefined);

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Closing the project picker keeps what you ticked.** On a phone, choosing Projects from the long-press menu, ticking a project and tapping outside the dialog dropped the choice and left `[j]` in the note, which Obsidian draws as a ticked box, so the todo looked done. Ticked projects are now saved however the dialog closes (a tap outside, Esc, Back or **Save links**).
+- **No marker letter is left behind.** Closing the Priority list, Add time or Make a standalone note without choosing puts the todo's own marker back, as Schedule, Repeat and Blocked already did.
+- **A running task keeps its `[/]`.** Setting projects or a priority, or opening Description or Sources, from a marker showed a task in progress as open.
+- **Ready for Obsidian 1.16 on phones.** The side panel and dialogs opened from it can now live in a document of their own; the note's keyboard is still put away when the panel opens, and the project picker measures the right window.
+
+## 0.2.0
+
 - **The note no longer jumps while you type.** Each autosave of the note you were typing in redrew every todo's property widgets, which come back empty and fill in a moment later, so the lines changed height and the view scrolled by itself. An autosave of the note being edited now redraws only the side panel; a change to a task note still refreshes the widgets.
 - **Status changes wait less on a big vault.** Finding every todo of a task (done on each status change, reschedule, rename and similar) read the notes one after another and parsed each one. Notes are now read a few at a time and parsed only when they contain the task's id. The result is the same, in the same order.
 - **Switching a repeat off leaves ordinary todos.** The copies that stay (today's, or one already ticked) kept a hidden `<!--organized:repeat-->` comment, so they still looked like repeat copies in source mode and the plugin treated them as such. The comment is now removed from them; their text and status are untouched.
