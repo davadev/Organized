@@ -35,6 +35,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     intro: "Smoother choosing on a phone, and ready for Obsidian 1.16.",
     items: [
       { title: "Tick a project, tap outside, done", text: "The project picker keeps what you ticked however you close it: a tap outside, Back, Esc or Save links. Before, a tap outside dropped the choice and left the todo looking done. To undo a choice, open the picker again and untick it." },
+      { title: "Paste pictures into a description", text: "Copy a picture and paste it while you edit a task's Description in the side panel. It is saved with your other attachments and shown in the description; there is no need to open the task note." },
       { title: "Closing a dialog leaves the todo as it was", text: "Close Priority, Add time or Make a standalone note without choosing and the checkbox goes back to what it was. A task in progress also stays in progress when you set its projects or priority from the checkbox." },
       { title: "Ready for Obsidian 1.16 on phones", text: "Obsidian's new phone interface can show the side panel separately from your note. The keyboard still makes way for the panel, and the project picker still fits above it." },
     ],

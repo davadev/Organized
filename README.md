@@ -269,7 +269,7 @@ Identity and recurrence comments stay hidden in Live Preview, including the line
 | `[>]` | Forward to tomorrow; daily origin stays gray, undated origin stays active. Open subtasks travel with it |
 | `[/]` | Start durable wall-clock timer; complete or clear to stop/log. Changing the `/` to anything else, or deleting the line, stops the timer too and a notice says so |
 | `[!]` | High/medium/low/none priority, constrained sort, then clear |
-| `[a]` | Open the Description section for inline editing (autosaves), then clear |
+| `[a]` | Open the Description section for inline editing (autosaves), then clear. A picture pasted there is saved in your attachment folder and embedded |
 | `[x]`, `[ ]` | Complete/reopen; stop active timer idempotently. Completing also completes the todo's open [subtasks](#link-or-create-tasks) |
 | `[-]` | Reversible cancellation; recurring dates cancel independently. Also cancels open subtasks |
 | `[*]` | Toggle favorite |

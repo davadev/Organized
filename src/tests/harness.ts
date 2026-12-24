@@ -33,6 +33,7 @@ export function harness(legacyNames = false) {
       getMarkdownFiles: () => [...files.values()].filter((f): f is TFile => f instanceof TFile && f.path.endsWith(".md")),
       read: vi.fn(async (file: TFile) => { if (!texts.has(file.path)) throw new Error("Missing"); return texts.get(file.path)!; }),
       create: vi.fn(async (p: string, text: string) => { if (files.has(p)) throw new Error("Exists"); const file = new TFile(p); files.set(p, file); texts.set(p, text); return file; }),
+      createBinary: vi.fn(async (p: string, _data: ArrayBuffer) => { if (files.has(p)) throw new Error("Exists"); const file = new TFile(p); files.set(p, file); return file; }),
       createFolder: vi.fn(async (p: string) => { if (files.has(p)) throw new Error("Exists"); const f = new TFolder(p); files.set(p, f); return f; }),
       process: vi.fn(async (file: TFile, fn: (s: string) => string) => { const next = fn(texts.get(file.path)!); texts.set(file.path, next); return next; }),
     },
@@ -40,6 +41,7 @@ export function harness(legacyNames = false) {
       processFrontMatter: vi.fn(async (file: TFile, fn: (fm: Record<string, unknown>) => void) => {
         const { frontmatter, body } = splitNote(texts.get(file.path)!); fn(frontmatter); texts.set(file.path, `---\n${stringifyYaml(frontmatter)}---\n${body}`);
       }),
+      getAvailablePathForAttachment: vi.fn(async (name: string, _from?: string) => { const dot = name.lastIndexOf("."); let path = `Attachments/${name}`; for (let n = 1; files.has(path); n++) path = `Attachments/${name.slice(0, dot)} ${n}${name.slice(dot)}`; return path; }),
       generateMarkdownLink: vi.fn((file: TFile, _from: string) => `[[${file.path.replace(/\.md$/, "")}]]`),
       renameFile: vi.fn(async (file: TFile, to: string) => {
         if (files.has(to)) throw new Error("Exists"); const text = texts.get(file.path)!; files.delete(file.path); texts.delete(file.path);
