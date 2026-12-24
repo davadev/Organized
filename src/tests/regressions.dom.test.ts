@@ -78,7 +78,7 @@ describe('conflict and structural regression cases', () => {
       await h.repo.update(task.id, t => ({ ...t, status, time_tracking_started_at: timer })); await h.service.projects(task.id, [`${status}.md`]); expect(h.texts.get(`${status}.md`)).toContain(`[${marker}]`);
     }
     h.files.delete('in_progress.md'); await h.service.projects(task.id, []); expect((await h.repo.read(task.id)).projects).toEqual([]);
-    const file: any = await h.add('Plain.md', '- [ ] Plain'); await h.service.refs(task.id); await h.service.index(file); expect(await h.service.refs(task.id)).toEqual([]);
+    const file: any = await h.add('Plain.md', '- [ ] Plain'); await h.service.refs(task.id); await h.repo.noteChanged(file); expect(await h.service.refs(task.id)).toEqual([]);
     h.setSettings({ dailyFormat: 'YYYY-MMMM-DD' }); expect(h.service.daily.date('Daily/2026-january-02.md')).toBeNull();
     const records = new DataSafety(h.app.vault.adapter, 'none', '0.1.0', vi.fn()); await records.snapshot('upgrade'); expect(h.raw.vault.adapter.write).not.toHaveBeenCalled();
   });

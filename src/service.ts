@@ -1,9 +1,8 @@
-import { inBatches } from "./batches";
 import { Notice, TFile } from "obsidian";
 import { rebuildProject } from "./projectNotes";
 import { BLOCKED_MARKER, descendants, duplicateRepeats, fixIndent, identicalCopies, insertTask, insertUnder, migrateNote, moveTask, nestUnder, noteSection, parentIds, parseTasks, projectSection, removeLines, removeUnique, replaceTask, sectionNamed, sortAll, sortTasks, TaskLine, taskText } from "./codec";
 import { DailyNotes } from "./daily";
-import { addDays, validDate, BlockedKind, BlockedMode, localDate, makeId, markerOf, MAX_DAYS, MAX_PLANNED_SESSIONS, MAX_WORK_SESSIONS, Movement, nextDate, path, PRIORITIES, Priority, setStatus, startPlanned, Status, Task, taskFrom, WorkSession } from "./model";
+import { addDays, validDate, BlockedKind, BlockedMode, localDate, makeId, markerOf, MAX_DAYS, MAX_PLANNED_SESSIONS, MAX_WORK_SESSIONS, Movement, nextDate, path, PRIORITIES, Priority, setStatus, startPlanned, Status, Task, taskFrom, validId, WorkSession } from "./model";
 import { blockAt, claimHolds, dueStarts, dueStops, plannable } from "./planning";
 import { ClockSpan, dayTimes, MAX_SKIPS, repeatingBlocks, shiftTo, stored, unworkedParts } from "./plans";
 import { anchorOf, formatRule, occursBetween, repeatsOn, Rule, sameCadence, taskRule } from "./recurrence";
@@ -29,9 +28,6 @@ function insertBelow(text: string, line: number, extra: string[], prefix: string
 export interface BlockedSetup { kind: BlockedKind; days: number; mode: BlockedMode }
 export class TaskService {
   readonly daily: DailyNotes;
-  private references: Map<string, Set<string>> | null = null;
-  private referenceBuild: Promise<void> | null = null;
-  private indexing = new Map<string, number>();
   private reconciled = "";
   private resurfaced = "";
   private repeatsEnded = "";
@@ -45,16 +41,19 @@ export class TaskService {
   async edit(file: TFile, before: string, after: string, changes?: Change[]): Promise<void> {
     await this.repo.write(file, before, after); if (before !== after) changes?.push({ file, before, after });
   }
-  async undo(): Promise<void> {
+  /** Takes back the last change shown in a notice, or (from the button of a notice) the change that notice is about, also when a newer one was made since. */
+  async undo(changes = this.undoChanges, renames = this.undoRenames): Promise<void> {
     await this.repo.serial(async () => {
+      if (!changes.length && !renames.length) { new Notice("No change is left to take back."); return; }
       const failures: string[] = [];
-      for (const c of [...this.undoChanges].reverse()) {
+      // Emptied first: a second tap on Undo finds nothing left to do.
+      for (const c of changes.splice(0).reverse()) {
         try { await this.repo.write(c.file, c.after, c.before); } catch { failures.push(c.file.path); }
       }
-      for (const rename of [...this.undoRenames].reverse()) {
+      for (const rename of renames.splice(0).reverse()) {
         try { await this.repo.renameNote(rename.file, rename.from); } catch { failures.push(rename.from); }
       }
-      this.undoChanges = []; this.undoRenames = []; this.references = null; this.changed();
+      this.changed();
       new Notice(failures.length ? `Undo preserved concurrent edits in: ${failures.join(", ")}` : "Organized changes undone. Created notes are preserved.");
     });
   }
@@ -65,7 +64,7 @@ export class TaskService {
     const notice = fragment.createDiv({ cls: "organized-notice" });
     notice.createDiv({ cls: "organized-notice-title", text: title });
     notice.createDiv({ cls: "organized-notice-detail", text: detail || `${notes} ${notes === 1 ? "note" : "notes"} updated.` });
-    if (changes.length || renames.length) notice.createEl("button", { text: "Undo", cls: "organized-notice-undo" }).addEventListener("click", () => { void this.undo().catch(report); });
+    if (changes.length || renames.length) notice.createEl("button", { text: "Undo", cls: "organized-notice-undo" }).addEventListener("click", () => { void this.undo(changes, renames).catch(report); });
     new Notice(fragment, 12000); this.changed();
   }
   async resolve(context: Context): Promise<{ text: string; line: TaskLine }> {
@@ -641,8 +640,7 @@ export class TaskService {
     const present = new Set(parseTasks(await this.repo.readText(file)).map(t => t.id));
     let failed = false;
     const due = tasks.filter(t => t.status === "blocked" && (t.blocked_next === null || t.blocked_next <= date));
-    const parents = new Map<string, string | null>();
-    for (const task of due) parents.set(task.id, (await this.repo.parentOf(task.id))?.id ?? null);
+    const all = due.length ? await this.repo.parents() : new Map<string, string>(); const parents = new Map(due.map(t => [t.id, all.get(t.id) ?? null]));
     const depth = (id: string) => { let n = 0; for (let up = parents.get(id); up && parents.has(up) && n < due.length; up = parents.get(up)) n++; return n; };
     for (const task of due.sort((a, b) => depth(a.id) - depth(b.id) || a.title.localeCompare(b.title))) {
       const reopen = (task.blocked_mode ?? this.repo.settings().blockedDefaultMode) === "reopen"; const parent = parents.get(task.id) ?? null;
@@ -661,7 +659,7 @@ export class TaskService {
     const start = await this.repo.readText(file);
     // Tasks scheduled for the day get their todo now: a later day's note is not made ahead of time (see `dayNote`). Parents go first, so a subtask can go under its parent.
     const scheduled = tasks.filter(t => !t.recurring && (t.status === "open" || t.status === "in_progress") && t.scheduled_dates.includes(date));
-    const parents = new Map<string, string | null>(); for (const task of scheduled) parents.set(task.id, (await this.repo.parentOf(task.id))?.id ?? null);
+    const known = scheduled.length ? await this.repo.parents() : new Map<string, string>(); const parents = new Map(scheduled.map(t => [t.id, known.get(t.id) ?? null]));
     const depth = (id: string) => { let n = 0; for (let up = parents.get(id); up && parents.has(up) && n < scheduled.length; up = parents.get(up)) n++; return n; };
     const add = (task: Task) => task.recurring ? this.insert(file, task, " ", true) : this.insert(file, task, date === localDate() ? markerOf(task) : " ", false, undefined, parents.get(task.id) ?? null);
     const all = [...due, ...scheduled.sort((a, b) => depth(a.id) - depth(b.id))];
@@ -814,7 +812,7 @@ export class TaskService {
       } catch { failed.push(task.title); }
     }
     await this.dropGone(tasks, gone);
-    if (removed) { this.references = null; this.changed(); }
+    if (removed) { this.changed(); }
     if (removed || failed.length) {
       const fragment = createFragment();
       fragment.createDiv({ cls: "organized-notice-title", text: "Expired tasks cleaned up" });
@@ -851,7 +849,7 @@ export class TaskService {
       if (!task.projects.some(project => target.has(project))) continue;
       await this.repo.update(task.id, current => ({ ...current, projects: [...new Set(current.projects.map(project => target.get(project) ?? project))] }));
     }
-    this.references = null; this.changed();
+    this.changed();
     return { moved, skipped };
   }
   /** Moves every linked project note that is outside the project folder into it. */
@@ -1003,10 +1001,7 @@ export class TaskService {
   }
   /** Writes the in-progress marker on the todo lines of a task whose timer a planned block runs, wherever its lines are; lines that already show it are not written. */
   private async healStarted(task: Task): Promise<void> {
-    const found: { file: TFile; text: string; tasks: TaskLine[] }[] = [];
-    for (const notePath of await this.refs(task.id)) {
-      const file = this.repo.file(notePath)!; const text = await this.repo.readText(file); const tasks = parseTasks(text).filter(t => t.id === task.id); if (tasks.length) found.push({ file, text, tasks });
-    }
+    const notes = new Set(await this.refs(task.id)); const found = (await this.repo.occurrences(task.id)).filter(o => notes.has(o.file.path));
     await this.syncLines(task, "in_progress", found, await this.todayContext(task));
   }
   async setProjectColor(notePath: string, color: string | null): Promise<void> {
@@ -1049,7 +1044,7 @@ export class TaskService {
         try { await this.repo.renameNote(item.file, item.to); renames.push({ file: item.file, from: item.from }); } catch { failed.push(item.title); }
         if (progress && (index + 1) % 10 === 0) progress.setMessage(`Naming task notes after their titles… ${index + 1} of ${plan.length}`);
       }
-    } finally { progress?.hide(); this.references = null; }
+    } finally { progress?.hide(); }
     return { renames, failed };
   }
   async migrateTaskBodies(backup: (files: { path: string; before: string }[]) => Promise<string>): Promise<{ changes: Change[]; failed: string[]; backupPath: string | null }> {
@@ -1066,26 +1061,40 @@ export class TaskService {
     return { changes, failed, backupPath };
   }
   /**
-   * Writes the note of every project that still has an open task afresh from the tasks linked to it (see `rebuildProject`), creating notes that are missing. All notes are
-   * read, planned and backed up before any is written; one that cannot be rebuilt or written is left as it was.
+   * Writes the notes of projects afresh from the tasks linked to them (see `rebuildProject`): every linked project that has a note, and a new note for one that lost it while it still has an open task.
+   * A link that is spelled differently from its note (capitals, accents stored another way) is corrected first. All notes are read, planned and backed up before any is written; one that cannot be
+   * rebuilt or written is left as it was and named with the reason. `unlinked` are project notes that list tasks but that no task links to.
    */
-  async rebuildProjects(backup: (files: { path: string; before: string }[]) => Promise<string>): Promise<{ changes: Change[]; created: string[]; failed: string[] }> {
-    const tasks = await this.repo.list(); const unit = await this.repo.indentUnit(); const parents = new Map<string, string>();
-    for (const parent of tasks) for (const child of await this.repo.subtasksOf(parent)) if (!parents.has(child.id)) parents.set(child.id, parent.id);
-    const projects = new Set(tasks.filter(t => t.status !== "completed" && t.status !== "canceled").flatMap(t => t.projects));
-    const pending: { path: string; file: TFile | null; before: string; after: string }[] = []; const changes: Change[] = []; const created: string[] = []; const failed: string[] = [];
-    for (const project of projects) {
-      // A task that names a task note as its project must never have that note rewritten.
-      if (this.repo.isTaskRecord(project)) { failed.push(project); continue; }
-      const file = this.repo.file(project);
-      const rows = tasks.filter(t => t.projects.includes(project)).map(t => ({ id: t.id, marker: markerOf(t), title: t.title, section: projectSection(t), parent: parents.get(t.id) ?? null }));
-      try { const before = file ? await this.repo.readText(file) : ""; const after = rebuildProject(before, rows, unit); if (after !== before) pending.push({ path: project, file, before, after }); } catch { failed.push(project); }
+  async rebuildProjects(backup: (files: { path: string; before: string }[]) => Promise<string>): Promise<{ changes: Change[]; rebuilt: number; created: string[]; failed: string[]; unlinked: string[] }> {
+    const tasks = await this.repo.list(); const unit = await this.repo.indentUnit(); const parents = await this.repo.parents();
+    const changes: Change[] = []; const created: string[] = []; const failed: string[] = []; const fail = (what: string, error: unknown) => failed.push(`${what} (${error instanceof Error ? error.message : String(error)})`);
+    const same = (notePath: string) => notePath.normalize("NFC").toLowerCase(); const spelled = new Map<string, string[]>();
+    for (const file of this.repo.app.vault.getMarkdownFiles()) spelled.set(same(file.path), [...(spelled.get(same(file.path)) ?? []), file.path]);
+    const actual = (project: string) => { const found = spelled.get(same(project)); return this.repo.file(project) || found?.length !== 1 ? project : found[0]; };
+    const linked = new Map<string, Task[]>(); const respell: Task[] = [];
+    for (const task of tasks) {
+      const projects = [...new Set(task.projects.map(actual))]; if (projects.join("\n") !== task.projects.join("\n")) respell.push(task);
+      for (const project of projects) linked.set(project, [...(linked.get(project) ?? []), task]);
+    }
+    const pending: { path: string; file: TFile | null; before: string; after: string }[] = [];
+    for (const [project, members] of linked) {
+      const file = this.repo.file(project); if (!file && members.every(t => t.status === "completed" || t.status === "canceled")) continue;
+      try {
+        // A task that names a task note as its project must never have that note rewritten.
+        if (file && this.repo.isTaskRecord(project) && validId((await this.repo.properties(file)).id)) throw new Error("it is the note of a task");
+        const rows = members.map(t => ({ id: t.id, marker: markerOf(t), title: t.title, section: projectSection(t), parent: parents.get(t.id) ?? null }));
+        const before = file ? await this.repo.readText(file) : ""; const after = rebuildProject(before, rows, unit); if (after !== before) pending.push({ path: project, file, before, after });
+      } catch (error) { fail(project, error); }
     }
     const old = pending.filter(p => p.file); if (old.length) await backup(old.map(p => ({ path: p.path, before: p.before })));
     for (const p of pending) {
-      try { if (p.file) await this.edit(p.file, p.before, p.after, changes); else { await this.repo.folders(p.path); await this.repo.app.vault.create(p.path, p.after); created.push(p.path); } } catch { failed.push(p.path); }
+      try { if (p.file) await this.edit(p.file, p.before, p.after, changes); else { await this.repo.folders(p.path); await this.repo.app.vault.create(p.path, p.after); created.push(p.path); } } catch (error) { fail(p.path, error); }
     }
-    return { changes, created, failed };
+    const rebuilt = changes.length + created.length;
+    for (const task of respell) { try { await this.recorded(task.id, changes, () => this.repo.update(task.id, t => ({ ...t, projects: [...new Set(t.projects.map(actual))] }))); } catch (error) { fail(task.title, error); } }
+    const unlinked: string[] = [];
+    for (const project of this.repo.projectNotes()) if (!linked.has(project) && (await this.repo.idsIn(this.repo.file(project)!)).size) unlinked.push(project);
+    return { changes, rebuilt, created, failed, unlinked };
   }
   /** Gives every project note that predates the project marker its frontmatter: linked ones, remembered ones and anything already in the project folder. */
   async markProjects(): Promise<number> {
@@ -1111,32 +1120,12 @@ export class TaskService {
     return result;
   }
   async refs(id: string): Promise<string[]> {
-    // An edit or deletion can reset the index while it builds; rebuild rather than answer from a half-built or dropped one.
-    let map: Map<string, Set<string>>;
-    do {
-      if (!this.references) {
-        this.references = new Map();
-        this.referenceBuild = inBatches(this.repo.app.vault.getMarkdownFiles(), file => this.index(file)).then(() => undefined);
-      }
-      map = this.references; await this.referenceBuild;
-    } while (map !== this.references);
+    const notes = (await this.repo.notesWith(id)).map(file => file.path);
     const task = await this.repo.read(id); const today = localDate();
-    return [...(map.get(id) ?? [])].filter(p => this.repo.file(p) && (!task.recurring || !this.daily.date(p) || this.daily.date(p) === today))
+    return notes.filter(p => this.repo.file(p) && (!task.recurring || !this.daily.date(p) || this.daily.date(p) === today))
       .sort((a, b) => Number(this.daily.date(b) === today) - Number(this.daily.date(a) === today) || a.localeCompare(b));
   }
-  /** Re-reads one note into the index. Only the newest read of a note counts, and a read that outlives a reset or `forget` is dropped. */
-  async index(file: TFile): Promise<void> {
-    const map = this.references; if (!map) return;
-    const ticket = (this.indexing.get(file.path) ?? 0) + 1; this.indexing.set(file.path, ticket);
-    const text = await this.repo.readText(file);
-    if (this.references !== map || this.indexing.get(file.path) !== ticket) return;
-    this.forget(file.path); this.indexing.set(file.path, ticket);
-    for (const task of parseTasks(text)) if (task.id) {
-      const refs = map.get(task.id) ?? new Set<string>(); refs.add(file.path); map.set(task.id, refs);
-    }
-  }
-  hasReference(id: string | null, notePath: string): boolean { return id !== null && this.references?.get(id)?.has(notePath) === true; }
-  forget(notePath: string): void { this.indexing.delete(notePath); if (this.references) for (const refs of this.references.values()) refs.delete(notePath); }
+  hasReference(id: string | null, notePath: string): boolean { return id !== null && this.repo.mentions(notePath, id); }
   async convertTodos(file: TFile): Promise<void> {
     if (this.repo.isTaskRecord(file.path)) throw new Error("Choose a regular note, not a task note.");
     const text = await this.repo.readText(file);
@@ -1257,7 +1246,7 @@ export class TaskService {
       }
     } finally { progress.hide(); }
     await this.dropGone(scan.tasks, gone);
-    this.references = null;
+   
     const failedNames = failed.slice(0, 3).join(", ");
     const detail = `${done} of ${plural(chosen.length, "task")} retired · ${plural(todos, "todo")} unlinked${renamed ? ` · ${renamed} renamed` : ""}${stripped ? ` · ${stripped} stripped` : ""}${trashed ? ` · ${trashed} moved to Obsidian's trash` : ""}${failed.length ? ` · ${failed.length} left unchanged (${failedNames})` : ""}. Old text saved in note-backups (${backupPath.split("/").pop()}).`;
     if (trashed) { this.undoChanges = []; this.undoRenames = []; new Notice(`${detail} Trashed task notes can be restored from Obsidian's trash; Undo is not offered because it would relink todos to them.`, 20000); this.changed(); }
@@ -1299,7 +1288,7 @@ export class TaskService {
     const file = await this.repo.resolve(id, "deleting"); const parent = await this.repo.parentOf(id);
     await this.repo.trashNote(file);
     if (parent) await this.dropLinks(parent.id, link => link.toLowerCase() === `[[${file.basename.toLowerCase()}]]`);
-    this.references = null; return true;
+    return true;
   }
   /** Turns a task into a standalone note and leaves a link in its place: the note is titled after the task and holds its description (then sources and notes), in the chosen folder with the chosen tags and template. The task's other copies are removed and its task note moves to the trash. */
   async convertToNote(id: string, options: { folder: string; tags: string[]; template: string | null; clash: "new" | "existing" }, context?: Context): Promise<TFile> {
@@ -1329,7 +1318,7 @@ export class TaskService {
     else await this.repo.trashNote(taskFile);
     // A note is not a subtask: its parent's list lets go of it, so a later task with the same name is not taken for it.
     if (parent) await this.dropLinks(parent.id, link => link.toLowerCase() === this.repo.linkOf(taskFile).toLowerCase());
-    this.references = null; this.changed();
+    this.changed();
     return note;
   }
   /** A typed `>` forwards to the day after the note it is in, or after today when that note is not a later day (an earlier day's todo comes to tomorrow, never into the past). */

@@ -63,9 +63,31 @@ describe('rebuilding a project note from its tasks', () => {
   it('keeps the nesting of a list that mixes tabs and spaces', () => {
     expect(build('## Open\n\n  - [ ] mine\n\t- tabbed\n', [row(A)])).toContain(`${line(A)}\n- [ ] mine\n  - tabbed\n`);
   });
-  it('keeps Windows line ends and refuses a note whose text would swallow the list', () => {
+  it('keeps Windows line ends', () => {
     expect(build(`${FRONT}\n## Open\n`.replace(/\n/g, '\r\n'), [row(A)])).toContain(`## Open\r\n\r\n${line(A)}\r\n`);
-    expect(() => rebuildProject('```\nunclosed', [row(A)], '\t')).toThrow('preserved');
+  });
+  it.each([
+    ['a line that starts with inline code in triple backticks', '```npm i``` first'], ['a code block closed by the end of its list item', '- step\n  ```\n  npm i'], ['a line in a code block that looks like the start of another', '```a\n```b\n```'],
+  ])('is not put off by %s', (_name, words) => {
+    const result = build(`${FRONT}${words}\n\n## Open\n\n${line(A)}\n${line(A)}\n`, [row(A)]); expect(result.startsWith(`${FRONT}\n${words}\n\n## Open\n\n${line(A)}\n`)).toBe(true);
+  });
+  it('resolves the blocks a sync leaves for a note edited on two devices, keeping the words of both sides once', () => {
+    const both = (ours: string, theirs: string) => `<<<<<<< LOCAL\n${ours}=======\n${theirs}>>>>>>> REMOTE\n`;
+    const old = `${FRONT}${both('Goal\nfrom phone\n', 'Goal\nfrom desk\n')}\n## Open\n\n${both(`${line(A)}\n${line(B)}\n`, `${line(A, '/')}\n- [ ] idea\n`)}\n## Done\n\n${both('Same\n', 'Same\n')}\n${both('```\na\n```\n', '```\nb\n```\n')}`;
+    expect(build(old, [row(A, 'In progress', { marker: '/' }), row(B)])).toBe(`${FRONT}\nGoal\nfrom phone\nfrom desk\n\n## Open\n\n${line(B)}\n- [ ] idea\n\n## In progress\n\n${line(A, '/')}\n\n## Ongoing\n\n## Done\n\n## ${KEPT_HEADING}\n\nSame\n\n\`\`\`\na\n\`\`\`\n\`\`\`\nb\n\`\`\`\n`);
+    // The whole note in one block, properties included.
+    const whole = `${FRONT}\n## Open\n\n${line(A)}\n`; expect(parseTasks(build(both(whole, `${whole}${line(A, 'x')}\n`), [row(A)]))).toHaveLength(1);
+  });
+  it('knows ids in every form older versions wrote', () => {
+    const id = 'Old_Task-01'; expect(parseTasks(build(`${FRONT}\n## Open\n\n${line(id)}\n${line(id)}\n`, [row(id)])).filter(t => t.id === id)).toHaveLength(1);
+  });
+  it.each([['an unclosed code block', '```\nunclosed'], ['an unclosed comment', '<!-- unclosed']])('puts the board alone and the old text below it as code when %s would swallow the list', (_name, words) => {
+    const old = `${words}\n\n${line(A)}\n`; const result = build(old, [row(A), row(B, 'Open', { parent: A }), row(C, 'Canceled')]);
+    expect(result).toContain(`## Open\n\n${line(A)}\n\t${line(B)}\n\n## In progress`); expect(result).toContain(`## Canceled\n\n${line(C)}\n\n## ${KEPT_HEADING}\n\n`); expect(result).toContain(`\n${old}`); expect(rebuildProject(old, [row(A)], '\t')).not.toContain('## Canceled');
+  });
+  it('writes a title that runs over lines or carries another task\'s hidden link as one todo, and says when it cannot', () => {
+    expect(build('', [row(A, 'Open', { title: `Two\nlines <!--organized:${B}-->` })])).toContain(`- [ ] Two lines <!--organized:${A}-->`);
+    expect(() => rebuildProject('', [row('short')], '\t')).toThrow('cannot be written');
   });
 });
 
@@ -79,22 +101,32 @@ describe('the rebuild on a vault', () => {
     const messy = texts.get('P/Site.md')! + texts.get('P/Site.md')!.replace(/^---[\s\S]*?---\n/, ''); texts.set('P/Site.md', messy); const closed = texts.get('P/Closed.md')!; const record = texts.get(repo.taskFile(done.id)!.path)!;
     await repo.trashNote(repo.file('P/Gone.md')!);
     const backup = vi.fn(async () => 'backup'); const result = await service.rebuildProjects(backup);
-    expect(backup).toHaveBeenCalledWith([{ path: 'P/Site.md', before: messy }]); expect(result.created).toEqual(['P/Gone.md']); expect(result.failed).toEqual([repo.taskFile(done.id)!.path]);
+    expect(backup).toHaveBeenCalledWith([{ path: 'P/Site.md', before: messy }, { path: 'P/Closed.md', before: closed }]); expect(result.created).toEqual(['P/Gone.md']); expect(result.failed).toEqual([`${repo.taskFile(done.id)!.path} (it is the note of a task)`]); expect(result.rebuilt).toBe(3);
     const site = parseTasks(texts.get('P/Site.md')!); expect(site.map(t => [t.id, t.section.at(-1)!.text])).toEqual([[parent.id, 'Open'], [child.id, 'Open'], [done.id, 'Done']]); expect(site[1].parent).toBe(site[0].line);
-    expect(texts.get('P/Closed.md')).toBe(closed); expect(texts.get(repo.taskFile(done.id)!.path)).toBe(record);
+    expect(parseTasks(texts.get('P/Closed.md')!)[0]).toMatchObject({ id: done.id, marker: 'x' }); expect(texts.get(repo.taskFile(done.id)!.path)).toBe(record);
     service.summarize(result.changes, 'x'); await service.undo(); expect(texts.get('P/Site.md')).toBe(messy);
   });
   it('leaves a note it cannot write or rebuild, writes nothing when the backup fails, and is quiet when all is well', async () => {
     const h = harness(); const { repo, service, texts } = h; const task = await repo.create('One'); await service.projects(task.id, ['P/Site.md']); const backup = vi.fn(async () => 'backup');
-    await service.rebuildProjects(backup); backup.mockClear(); expect(await service.rebuildProjects(backup)).toEqual({ changes: [], created: [], failed: [] }); expect(backup).not.toHaveBeenCalled();
+    await service.rebuildProjects(backup); backup.mockClear(); expect(await service.rebuildProjects(backup)).toEqual({ changes: [], rebuilt: 0, created: [], failed: [], unlinked: [] }); expect(backup).not.toHaveBeenCalled();
     const good = texts.get('P/Site.md')!; const messy = good + good.slice(good.indexOf('## Open')); texts.set('P/Site.md', messy);
     await expect(service.rebuildProjects(async () => { throw new Error('full'); })).rejects.toThrow('full'); expect(texts.get('P/Site.md')).toBe(messy);
-    expect((await service.rebuildProjects(async () => { texts.set('P/Site.md', `${messy}typed`); return ''; })).failed).toEqual(['P/Site.md']); expect(texts.get('P/Site.md')).toBe(`${messy}typed`);
-    texts.set('P/Site.md', '```\nunclosed'); expect((await service.rebuildProjects(backup)).failed).toEqual(['P/Site.md']); expect(texts.get('P/Site.md')).toBe('```\nunclosed');
+    expect((await service.rebuildProjects(async () => { texts.set('P/Site.md', `${messy}typed`); return ''; })).failed).toEqual(['P/Site.md (P/Site.md changed concurrently; preserved. Retry the action.)']); expect(texts.get('P/Site.md')).toBe(`${messy}typed`);
+  });
+  it('rebuilds a project note kept in the task folder, and does not bring back the note of a finished project', async () => {
+    const h = harness(); const { repo, service, texts } = h; const task = await repo.create('One'); await h.add('Tasks/Loose.md', 'mine'); await repo.update(task.id, t => ({ ...t, projects: ['Tasks/Loose.md', 'P/Lost.md'], status: 'completed' }));
+    const result = await service.rebuildProjects(async () => ''); expect(result).toMatchObject({ rebuilt: 1, created: [], failed: [] }); expect(texts.get('Tasks/Loose.md')).toContain(`- [x] One <!--organized:${task.id}-->`);
+  });
+  it('finds a note whose name is spelled differently from the link, corrects the link, and names notes no task links to', async () => {
+    const h = harness(); const { repo, service, texts } = h; const task = await repo.create('One'); const stuck = await repo.create('Two'); const real = 'P/Pr\u030ci\u0301prava.md'; await h.add(real, 'mine'); await h.add('P/A.md', ''); await h.add('P/a.md', '');
+    await h.add('P/Alone.md', `${FRONT}${line(A)}\n`); await h.add('P/Empty.md', FRONT);
+    await repo.update(task.id, t => ({ ...t, projects: ['P/p\u0159\u00edprava.md', real] })); await repo.update(stuck.id, t => ({ ...t, projects: ['p/PR\u030cI\u0301PRAVA.md'] })); const before = texts.get(repo.taskFile(task.id)!.path)!;
+    const update = repo.update.bind(repo); vi.spyOn(repo, 'update').mockImplementation(async (id, change) => { if (id === stuck.id) throw 'locked'; return update(id, change); });
+    const result = await service.rebuildProjects(async () => ''); expect(result).toMatchObject({ rebuilt: 1, created: [], failed: ['Two (locked)'], unlinked: ['P/Alone.md'] });
+    expect((await repo.read(task.id)).projects).toEqual([real]); expect(parseTasks(texts.get(real)!)).toHaveLength(2);
+    await service.undo(result.changes); expect(texts.get(repo.taskFile(task.id)!.path)).toBe(before); expect(texts.get(real)).toBe('mine');
   });
 });
-
-afterEach(() => { vi.useRealTimers(); });
 describe('the command', () => {
   it('asks first, rebuilds, says what it did, and reports what it left', async () => {
     const { h, plugin } = await loaded(); const task = await h.repo.create('One'); await h.service.projects(task.id, ['P/Site.md', 'P/Gone.md', 'P/Third.md']); const last = () => said(Notice.instances.at(-1)!);
@@ -103,7 +135,9 @@ describe('the command', () => {
     ask.mockResolvedValue(true); await plugin.rebuildProjects(); expect(last()).toContain('note-backups'); expect(parseTasks(h.texts.get('P/Site.md')!)).toHaveLength(1);
     await plugin.rebuildProjects(); expect(last()).toContain('already matches');
     await h.repo.trashNote(h.repo.file('P/Gone.md')!); await plugin.rebuildProjects(); expect(last()).toContain('1 project note rebuilt (1 newly created).'); expect(last()).not.toContain('note-backups'); expect(plugin.settings.knownProjects).toContain('P/Gone.md');
-    h.texts.set('P/Site.md', messy); h.texts.set('P/Gone.md', messy); h.texts.set('P/Third.md', '```\nunclosed'); await plugin.rebuildProjects(); expect(last()).toContain('2 project notes rebuilt.'); expect(last()).toContain('Left as they were: P/Third.md.');
+    h.texts.set('P/Site.md', messy); h.texts.set('P/Gone.md', messy); const write = h.service.edit.bind(plugin.service); h.texts.set('P/Third.md', messy); const edit = vi.spyOn(plugin.service, 'edit').mockImplementation(async (...args: any[]) => { if (args[0].path === 'P/Third.md') throw new Error('locked'); return (write as any)(...args); });
+    await h.add('P/Alone.md', `${FRONT}${line(A)}\n`); await plugin.rebuildProjects(); expect(last()).toContain('2 project notes rebuilt.'); expect(last()).toContain('Left as they were: P/Third.md (locked).'); expect(last()).toContain('No task links to: P/Alone.md.');
+    await plugin.rebuildProjects(); expect(last()).toContain('Project notes checked'); edit.mockRestore(); await plugin.rebuildProjects(); await plugin.rebuildProjects(); expect(last()).toContain('already matches its tasks. No task links to: P/Alone.md.');
     ask.mockClear(); plugin.safety.writable = false; await plugin.rebuildProjects(); expect(ask).not.toHaveBeenCalled(); expect(last()).toContain('read-only');
   });
 });

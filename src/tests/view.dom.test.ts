@@ -223,14 +223,21 @@ describe('compact calendar and contextual task inspector', () => {
       'No project links yet. Use [j] on a task to link its project or topic note.',
       'No canceled tasks.',
     ]);
-    view.selectedProject = 'Missing.md'; await view.render(); expect(view.contentEl.textContent).toContain('No tasks linked to Missing.');
+    view.selectedProject = 'Missing.md'; await view.render(); expect(view.selectedProject).toBe(''); expect((view.contentEl.querySelector('#organized-project-filter') as HTMLSelectElement).value).toBe('');
+    await repo.ensure('Empty.md', '---\norganized_type: project\n---\n'); owner.settings.knownProjects.push('Empty.md'); view.selectedProject = 'Empty.md'; await view.render(); expect(view.contentEl.textContent).toContain('No tasks linked to Empty.');
     view.selectedProject = ''; const task = await repo.create('Delete me'); owner.selectedTaskId = task.id; view.tab = 'Task'; await view.render();
     expect(button(view.contentEl, 'Delete task')).toBeTruthy();
     const remove = vi.spyOn(owner, 'deleteTask').mockResolvedValue(); button(view.contentEl, 'Delete task').click(); await flush(); expect(remove).toHaveBeenCalledWith(task.id);
   });
+  it('makes up for a redraw that was left out while a field had the focus', async () => {
+    const { owner, view } = await fixture(); await view.onOpen(); view.tab = 'Projects'; await view.render(); document.body.appendChild(view.contentEl); const soon = vi.spyOn(owner, 'refreshSoon').mockImplementation(() => undefined);
+    const picker = view.contentEl.querySelector('select')!; picker.focus(); picker.dispatchEvent(new Event('focusout', { bubbles: true })); expect(soon).not.toHaveBeenCalled();
+    await view.render(); expect(picker.isConnected).toBe(true); picker.dispatchEvent(new Event('focusout', { bubbles: true })); expect(soon).toHaveBeenCalledExactlyOnceWith(false);
+    picker.blur(); await view.render(); soon.mockClear(); view.contentEl.dispatchEvent(new Event('focusout')); expect(soon).not.toHaveBeenCalled(); view.contentEl.remove();
+  });
   it('discards stale asynchronous task/project/reference results and re-resolves deleted links', async () => {
     const { owner, view, repo, add, files } = await fixture(); const task = await repo.create('Reference'); owner.selectedTaskId = task.id; view.tab = 'Task'; view.referencesOpen = true; await view.render(); expect(view.contentEl.textContent).toContain('No references found');
-    const file: any = await add('Other.md', `- [ ] Reference <!--organized:${task.id}-->`); await owner.service.index(file); await view.render(); const link = button(view.contentEl, 'Other.md'); link.click(); await flush(); files.delete(file.path); link.click(); expect(Notice.instances.at(-1)?.message).toContain('renamed or removed');
+    const file: any = await add('Other.md', `- [ ] Reference <!--organized:${task.id}-->`); await owner.repo.noteChanged(file); await view.render(); const link = button(view.contentEl, 'Other.md'); link.click(); await flush(); files.delete(file.path); link.click(); expect(Notice.instances.at(-1)?.message).toContain('renamed or removed');
     let done!: (value: any) => void; vi.spyOn(repo, 'read').mockImplementationOnce(() => new Promise(r => { done = r; })); const old = view.render(); view.tab = 'Calendar'; await view.render(); done(task); await old; expect(view.contentEl.textContent).not.toContain('References');
     vi.spyOn(repo, 'list').mockImplementationOnce(() => new Promise(r => { done = r; })); view.tab = 'Projects'; const browse = view.render(); view.tab = 'Calendar'; await view.render(); done([]); await browse; expect(view.tab).toBe('Calendar');
     vi.spyOn(owner.service, 'refs').mockImplementationOnce(() => new Promise(r => { done = r; })); view.tab = 'Task'; const pending = view.render(); await flush(); view.tab = 'Calendar'; await view.render(); done([]); await pending; expect(view.tab).toBe('Calendar');
@@ -476,6 +483,8 @@ describe('compact calendar and contextual task inspector', () => {
     const chosen = async (project: string) => { view.selectedProject = project; await view.render(); for (let n = 0; n < 6; n++) await flush(); const row = view.contentEl.querySelector<HTMLElement>('.organized-project-settings')!; return { row, input: row.querySelector<HTMLInputElement>('input[type=color]')!, swatch: row.querySelector<HTMLElement>('.organized-color-swatch')! }; };
     const plain = await chosen(`${folder}/Plain.md`); expect(plain.input.value).toBe('#808080'); expect(plain.input.getAttribute('aria-label')).toBe('Color of Plain'); expect(plain.row.querySelector('.organized-color-clear')).toBeNull(); expect(plain.input.parentElement).toBe(plain.swatch);
     plain.input.value = '#22c55e'; plain.input.dispatchEvent(new Event('input')); expect(plain.swatch.style.getPropertyValue('--organized-swatch')).toBe('#22c55e'); plain.input.dispatchEvent(new Event('change')); for (let n = 0; n < 6; n++) await flush(); expect(repo.projectColor(`${folder}/Plain.md`)).toBe('#22c55e');
+    // The picker keeps the focus after a choice, which held back the redraw with the new colour.
+    const again = await chosen(`${folder}/Plain.md`); document.body.appendChild(view.contentEl); again.input.focus(); expect(document.activeElement).toBe(again.input); again.input.value = '#22c55e'; again.input.dispatchEvent(new Event('change')); expect(document.activeElement).not.toBe(again.input); await flush(); view.contentEl.remove();
     const first = await chosen(blue.path); expect(first.input.value).toBe('#3b82f6'); expect(first.swatch.style.getPropertyValue('--organized-swatch')).toBe('#3b82f6');
     (first.row.querySelector('.organized-color-clear') as HTMLElement).click(); for (let n = 0; n < 6; n++) await flush(); expect(repo.projectColor(blue.path)).toBeNull(); view.selectedProject = '';
     await repo.update(tinted.id, t => ({ ...t, status: 'completed' })); await service.setProjectColor(blue.path, '#ef4444');

@@ -44,6 +44,8 @@ export default class Organized extends Plugin {
   readonly projectionListeners = new Set<() => void>();
   /** When the person last pressed a checkbox in a note. The change that follows may carry no user event (Live Preview), and this tells it from a note reloaded after a sync, which must not stop a timer. */
   private checkboxPressedAt = 0;
+  /** The colour last seen on each project note. */
+  private projectColors = new Map<string, string>();
   private pickerOpen = false;
   private settingsRaw: Record<string, unknown> = {};
   private saveTail: Promise<unknown> = Promise.resolve();
@@ -101,17 +103,22 @@ export default class Organized extends Plugin {
       this.app.workspace.onLayoutReady(() => {
         if (!this.loaded) return;
         // Registration happens AFTER Obsidian's initial existing-file create events.
-        this.registerEvent(this.app.vault.on("create", file => { if (file instanceof TFile) { void this.repo.track(file); if (this.role === "main") void this.fillNew(file); else this.explainNoFill(file); void this.service.index(file).catch(report); } }));
+        this.registerEvent(this.app.vault.on("create", file => { if (file instanceof TFile) { void this.repo.track(file); if (this.role === "main") void this.fillNew(file); else this.explainNoFill(file); } }));
         this.registerEvent(this.app.vault.on("modify", file => { if (file instanceof TFile) {
           void this.repo.track(file); const id = this.selectedTaskId; const typing = this.activeEditor()?.file.path === file.path && !file.path.startsWith(`${this.settings.taskFolder}/`); const wasReference = this.service.hasReference(id, file.path);
-          void this.service.index(file).then(() => {
+          void this.repo.noteChanged(file).then(() => {
             if (file.path.startsWith(`${this.settings.taskFolder}/`) || this.service.daily.date(file.path) === localDate() || wasReference || this.service.hasReference(id, file.path)) this.refreshSoon(!typing);
           }).catch(report);
         } }));
-        this.registerEvent(this.app.vault.on("rename", (file, oldPath) => { this.service.forget(oldPath); if (file instanceof TFile) { this.repo.moved(oldPath, file); void this.service.index(file).then(() => this.refresh()).catch(report); if (this.safety.writable && this.repo.convertedTo(oldPath).length) void this.runQuiet(() => this.service.followRename(oldPath, file.path)); if (this.safety.writable && this.repo.isProjectNote(file)) { this.remapKnownProjects([{ from: oldPath, to: file.path }]); void this.runQuiet(() => this.service.followProjectRename(oldPath, file.path)); } } }));
+        this.registerEvent(this.app.vault.on("rename", (file, oldPath) => { if (file instanceof TFile) { this.repo.moved(oldPath, file); this.refreshSoon(); if (this.safety.writable && this.repo.convertedTo(oldPath).length) void this.runQuiet(() => this.service.followRename(oldPath, file.path)); if (this.safety.writable && this.repo.isProjectNote(file)) { this.remapKnownProjects([{ from: oldPath, to: file.path }]); void this.runQuiet(() => this.service.followProjectRename(oldPath, file.path)); } } }));
         // The colour is read from the metadata cache, which updates a moment after the note is written.
-        this.registerEvent(this.app.metadataCache.on("changed", file => { if (this.repo.isProjectNote(file)) this.refresh(); }));
-        this.registerEvent(this.app.vault.on("delete", file => { this.repo.forgetPath(file.path); this.service.forget(file.path); this.refresh(); }));
+        // Typing in a project note changes none of that, so the todos in open notes are redrawn only for a new colour.
+        this.registerEvent(this.app.metadataCache.on("changed", file => {
+          if (!this.repo.isProjectNote(file)) return;
+          const color = this.repo.projectColor(file.path) ?? ""; const recolored = this.projectColors.get(file.path) !== color; this.projectColors.set(file.path, color); this.refreshSoon(recolored);
+        }));
+        for (const project of this.repo.projectNotes()) this.projectColors.set(project, this.repo.projectColor(project) ?? "");
+        this.registerEvent(this.app.vault.on("delete", file => { this.repo.forgetPath(file.path); this.refreshSoon(); }));
         // A moment after the layout is ready (immediately so when the plugin is switched on in a running session): the settings window that switched it on may still be closing.
         this.registerInterval(window.setTimeout(() => { void this.maybeShowStartupCard().catch(report); }, FIRST_RUN_DELAY_MS));
         void this.runQuiet(async () => { await this.repo.reindex(); await this.migrateProjects(); await this.markProjectNotes(); await this.migrateTaskNotes(); await this.migrateTaskNoteNames(); await this.nestSubtasks(); });
@@ -122,8 +129,11 @@ export default class Organized extends Plugin {
       this.app.workspace.onLayoutReady(() => {
         if (!this.loaded) return;
         this.planningTick(); this.registerInterval(window.setInterval(() => this.planningTick(), PLANNING_TICK_MS));
-        this.registerDomEvent(activeDocument, "visibilitychange", () => { if (!activeDocument.hidden) { this.planningTick(); this.newDay(); this.refreshAfterMidnight(); } });
-        this.registerDomEvent(activeDocument, "pointerdown", event => { if ((event.target as Partial<Element> | null)?.matches?.("input.task-list-item-checkbox")) this.checkboxPressedAt = Date.now(); }, true);
+        // The document of the notes, not the one in focus: switched on from the settings, that is the settings' own (Obsidian 1.16), which goes away when they close.
+        const main = this.app.workspace.containerEl.doc;
+        this.registerDomEvent(main, "visibilitychange", () => { if (!main.hidden) { this.planningTick(); this.newDay(); this.refreshAfterMidnight(); } });
+        const watchPresses = (doc: Document) => this.registerDomEvent(doc, "pointerdown", event => { if ((event.target as Partial<Element> | null)?.matches?.("input.task-list-item-checkbox")) this.checkboxPressedAt = Date.now(); }, true);
+        watchPresses(main); this.registerEvent(this.app.workspace.on("window-open", popout => { watchPresses(popout.doc); }));
       });
       this.registerInterval(window.setTimeout(() => { void writeCrashState(adapter, crashPath, DEFAULT_CRASH_STATE); }, 30000));
     } catch (error) { report(error); throw error; }
@@ -146,11 +156,12 @@ export default class Organized extends Plugin {
   async run(action: () => Promise<unknown>): Promise<void> {
     try {
       this.assertEditable();
-      await this.repo.serial(action);
+      // Forgotten in turn with the write it belongs to: cleared after this action's place in the queue, it could be the next action's.
+      await this.repo.serial(async () => { try { await action(); } finally { this.repo.ownText = null; } });
     } catch (error) {
       // Typing in a note on a mirror would repeat the notice for every change.
       if (error instanceof MirrorError) { if (Date.now() - this.mirrorNoticeAt > MIRROR_NOTICE_MS) { this.mirrorNoticeAt = Date.now(); report(error); } } else report(error);
-    } finally { this.repo.ownText = null; }
+    }
   }
   /** For background work (migrations, following a rename): nothing at all on a mirror, instead of a notice nobody asked for. */
   runQuiet(action: () => Promise<unknown>): Promise<void> { return this.role === "mirror" ? Promise.resolve() : this.run(action); }
@@ -277,13 +288,13 @@ export default class Organized extends Plugin {
   /** On demand: write project notes afresh from the tasks linked to them, for notes a sync has muddled. */
   async rebuildProjects(): Promise<void> {
     if (!this.safety.writable) { new Notice("Organized is read-only right now, so project notes were not rebuilt."); return; }
-    if (!(await this.confirm("Every project with an open task gets its note rebuilt from the tasks linked to it: each task once, under its status. Missing project notes are created. Color, budgets and your own text stay. Tasks are not changed. Let your sync finish first, and run this on one device only.", "Rebuild project notes", "Rebuild"))) return;
+    if (!(await this.confirm("The note of every linked project is rebuilt from its tasks: each task once, under its status. A missing note is created when the project has an open task. Color, budgets and your own text stay. Tasks are not changed, except that a project link spelled differently from its note is corrected. Let your sync finish first, and run this on one device only.", "Rebuild project notes", "Rebuild"))) return;
     await this.run(async () => {
-      const { changes, created, failed } = await this.service.rebuildProjects(files => this.safety.writeBackup("project-notes", files));
-      this.rememberProjects(created); const count = changes.length + created.length;
-      if (!count && !failed.length) { new Notice("Every project note already matches its tasks."); return; }
-      const left = failed.length ? ` Left as they were: ${failed.join(", ")}.` : "";
-      this.service.summarize(changes, "Project notes rebuilt", `${count} project note${count === 1 ? "" : "s"} rebuilt${created.length ? ` (${created.length} newly created)` : ""}.${changes.length ? " The old text is saved in the plugin folder (note-backups)." : ""}${left}`);
+      const { changes, rebuilt, created, failed, unlinked } = await this.service.rebuildProjects(files => this.safety.writeBackup("project-notes", files));
+      this.rememberProjects(created);
+      const left = `${failed.length ? ` Left as they were: ${failed.join(", ")}.` : ""}${unlinked.length ? ` No task links to: ${unlinked.join(", ")}. Link one with [j] to include such a project.` : ""}`;
+      if (!changes.length && !created.length && !failed.length) { new Notice(`Every linked project note already matches its tasks.${left}`, left ? 12000 : undefined); return; }
+      this.service.summarize(changes, rebuilt ? "Project notes rebuilt" : "Project notes checked", `${rebuilt} project note${rebuilt === 1 ? "" : "s"} rebuilt${created.length ? ` (${created.length} newly created)` : ""}.${rebuilt > created.length ? " The old text is saved in the plugin folder (note-backups)." : ""}${left}`);
     });
   }
   private remapKnownProjects(moved: { from: string; to: string }[]): void {

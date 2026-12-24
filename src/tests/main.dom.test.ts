@@ -79,7 +79,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
     vi.useFakeTimers();
     try {
       const { h, plugin } = await loaded(); h.layout[0]();
-      const created = vi.spyOn(plugin.service, 'onDailyCreated').mockResolvedValue(); vi.spyOn(plugin.service, 'index').mockResolvedValue();
+      const created = vi.spyOn(plugin.service, 'onDailyCreated').mockResolvedValue();
       vi.spyOn(plugin.service.daily, 'date').mockImplementation(p => p.startsWith('Daily/') ? '2099-01-01' : null);
       const file: any = await h.add('Daily/2099-01-01.md', '');
       h.events.create[0](file); await vi.advanceTimersByTimeAsync(900); expect(created).not.toHaveBeenCalled();
@@ -95,10 +95,10 @@ describe('plugin lifecycle and user-only editor actions', () => {
     expect(stub.commands).toHaveLength(21); expect(stub.extensions).toHaveLength(1); expect(stub.processors).toHaveLength(1); expect(stub.settingTabs).toHaveLength(1); expect(stub.views.has(VIEW_TYPE)).toBe(true); expect(h.raw.vault.read).not.toHaveBeenCalled(); expect(h.raw.vault.create).not.toHaveBeenCalled(); expect(h.events.create).toBeUndefined();
     const factory = stub.views.get(VIEW_TYPE); expect(factory({ app: h.app })).toBeInstanceOf(OrganizedInspectorView);
     h.layout[0](); expect(h.events.create).toHaveLength(1);
-    const created = vi.spyOn(plugin.service, 'onDailyCreated').mockResolvedValue(); const index = vi.spyOn(plugin.service, 'index').mockResolvedValue(); const reconcile = vi.spyOn(plugin.service, 'reconcile').mockResolvedValue(); const refresh = vi.spyOn(plugin, 'refresh').mockImplementation(() => undefined);
+    const created = vi.spyOn(plugin.service, 'onDailyCreated').mockResolvedValue(); const index = vi.spyOn(plugin.repo, 'noteChanged').mockResolvedValue(); const reconcile = vi.spyOn(plugin.service, 'reconcile').mockResolvedValue(); const refresh = vi.spyOn(plugin, 'refresh').mockImplementation(() => undefined);
     const file: any = await h.add('Note.md'); h.events.create[0](file); h.events.modify[0](file); h.events.rename[0](file, 'Old.md'); h.events.delete[0](file); h.events['file-open'][0](file); h.events['file-open'][0](null);
     h.events.create[0]({ path: 'Folder' }); h.events.modify[0]({ path: 'Folder' }); h.events.rename[0]({ path: 'Folder' }, 'OldFolder');
-    h.events['editor-change'][0](); h.events['active-leaf-change'][0](); await flush(); expect(created).toHaveBeenCalledWith(file); expect(index).toHaveBeenCalledWith(file); expect(reconcile).toHaveBeenCalledWith(file); expect(refresh).toHaveBeenCalled();
+    h.events['editor-change'][0](); h.events['active-leaf-change'][0](); await flush(); expect(created).toHaveBeenCalledWith(file); expect(index).toHaveBeenCalledWith(file); expect(reconcile).toHaveBeenCalledWith(file); await vi.advanceTimersByTimeAsync(400); expect(refresh).toHaveBeenCalled();
     const open = vi.spyOn(plugin, 'openInspector').mockResolvedValue(); stub.ribbon[0].cb(); stub.commands[0].callback(); await flush(); expect(open).toHaveBeenCalledTimes(2);
     open.mockRejectedValueOnce(Error('open failed')); stub.ribbon[0].cb(); await flush(); expect(Notice.instances.at(-1)?.message).toContain('open failed');
     const pick = vi.spyOn(plugin, 'pickTask').mockResolvedValue(); stub.commands[1].editorCallback({}, { file }); stub.commands[2].editorCallback({}, { file }); stub.commands[1].editorCallback({}, {}); stub.commands[2].editorCallback({}, {}); await flush(); expect(pick).toHaveBeenCalledTimes(2);
@@ -433,11 +433,28 @@ describe('plugin lifecycle and user-only editor actions', () => {
   });
   it('repaints when a project note changes, not for other notes', async () => {
     const { h, plugin } = await loaded(); h.layout[0](); await flush(); await vi.advanceTimersByTimeAsync(0); await flush(); const spy = vi.spyOn(plugin, 'refresh').mockImplementation(() => undefined); const projectNote: any = await h.add('Proj.md', '---\norganized_type: project\n---\n'); const other: any = await h.add('Other.md', 'x');
-    for (const fn of h.events['changed'] ?? []) { fn(other); expect(spy).not.toHaveBeenCalled(); fn(projectNote); expect(spy).toHaveBeenCalledOnce(); }
+    for (const fn of h.events['changed'] ?? []) { fn(other); await vi.advanceTimersByTimeAsync(400); expect(spy).not.toHaveBeenCalled(); fn(projectNote); await vi.advanceTimersByTimeAsync(400); expect(spy).toHaveBeenLastCalledWith(true); }
+    // Each autosave of a project note reports a change; redrawing the todos under the cursor for it made the note jump while typing.
+    const changed = h.events['changed'][0]; changed(projectNote); await vi.advanceTimersByTimeAsync(400); expect(spy).toHaveBeenCalledTimes(2); expect(spy).toHaveBeenLastCalledWith(false);
+    h.texts.set('Proj.md', '---\norganized_type: project\norganized_color: "#3b82f6"\n---\n'); changed(projectNote); changed(projectNote); await vi.advanceTimersByTimeAsync(400); expect(spy).toHaveBeenCalledTimes(3); expect(spy).toHaveBeenLastCalledWith(true);
     expect(h.events['changed']?.length).toBeGreaterThan(0);
   });
 });
 describe('lifecycle and picker races', () => {
+  it('listens in the document of the notes, not in the one that had the focus at the start (the settings), and in windows opened later', async () => {
+    const settings = document.implementation.createHTMLDocument('settings'); const popout = document.implementation.createHTMLDocument('popout'); vi.stubGlobal('activeDocument', settings);
+    try {
+      const { h, stub } = await loaded(); h.layout.forEach(fn => fn()); await flush(); const on = (type: string) => stub.domEvents.filter((e: any) => e.type === type).map((e: any) => e.target);
+      expect(on('visibilitychange')).toEqual([document]); expect(on('pointerdown')).toEqual([document]);
+      h.events['window-open'][0]({ doc: popout }); expect(on('pointerdown')).toEqual([document, popout]);
+      const box = popout.createElement('input'); box.className = 'task-list-item-checkbox'; stub.checkboxPressedAt = 0; stub.domEvents.at(-1).cb({ target: box }); expect(stub.checkboxPressedAt).toBeGreaterThan(0);
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it('still knows its own write in a running action when another action is refused meanwhile', async () => {
+    const { plugin } = await loaded(); let release = () => {}; const slow = plugin.run(async () => { plugin.repo.ownText = 'written'; await new Promise<void>(done => { release = done; }); }); await flush();
+    plugin.safety.writable = false; await plugin.run(async () => undefined); expect(plugin.repo.ownText).toBe('written');
+    plugin.safety.writable = true; release(); await slow; expect(plugin.repo.ownText).toBeNull();
+  });
   it('does not register anything when disabled while onload is still awaiting settings', async () => {
     vi.useFakeTimers(); const h = harness();
     const plugin = new Organized(h.app, { id: 'organized', name: 'Organized', author: 'davadev', version: '0.0.0', minAppVersion: '1.7.2', description: '', isDesktopOnly: false });
