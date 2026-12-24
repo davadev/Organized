@@ -153,7 +153,7 @@ describe('saving a schedule, the rarer paths', () => {
   it('a missed day whose todo cannot be brought to today is counted as skipped', async () => {
     const { service, repo, add, note } = await fixture(); const task = await repo.create('Skip'); await repo.update(task.id, t => ({ ...t, scheduled_dates: [day(2)] }));
     const today: any = await add(note(4), ''); vi.spyOn(service, 'insert').mockRejectedValue(new Error('busy')); await service.reconcile(today);
-    expect(text(Notice.instances.at(-1))).toContain('1 conflict skipped');
+    expect(text(Notice.instances.at(-1))).toContain('1 task could not be carried');
   });
 });
 
