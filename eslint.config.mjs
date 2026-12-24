@@ -45,7 +45,9 @@ export default tseslint.config(
       "obsidianmd/ui/sentence-case": [
         "warn",
         // Proper nouns and acronyms the rule would otherwise lowercase: add yours instead of rewording the text.
-        { brands: ["Organized", "Markdown", "Moment", "Undo"], acronyms: ["YAML", "API", "YYYY", "MM", "DD"] },
+        { brands: ["Organized", "Markdown", "Moment", "Undo"], acronyms: ["YAML", "API", "YYYY", "MM", "DD", "Q1"],
+          // Not sentences: a unit after a number field ("3 days", "2 h"), and the priority chip as the panel itself draws it.
+          ignoreRegex: ["^(days|h|min|high)$"] },
       ],
       "obsidianmd/ui/sentence-case-json": "off",
       "obsidianmd/ui/sentence-case-locale-module": "off",

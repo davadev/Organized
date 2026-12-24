@@ -140,7 +140,7 @@ function pressFigure(fig: HTMLElement): void {
     setIcon(item.createSpan({ cls: "organized-welcome-fig-tab-icon" }), icon);
     const words = item.createDiv({ cls: "organized-welcome-fig-tab-words" });
     words.createSpan({ cls: "organized-welcome-fig-tab-name", text: `[${marker === " " ? "\u00a0" : marker}] ${label}` });
-    if (marker === " ") words.createSpan({ cls: "organized-welcome-fig-tab-role", text: "the marker it has now" });
+    if (marker === " ") words.createSpan({ cls: "organized-welcome-fig-tab-role", text: "Its marker now" });
   }
 }
 

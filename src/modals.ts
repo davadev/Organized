@@ -467,7 +467,7 @@ export class ProjectPicker extends Modal {
 /** Enter in one of the dialog's fields does what its Save button does. */
 function enterSaves(host: HTMLElement): void {
   host.addEventListener("keydown", event => {
-    if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+    if (event.key !== "Enter" || (event.target as Element).tagName !== "INPUT") return;
     event.preventDefault(); host.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
   });
 }
