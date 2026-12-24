@@ -32,7 +32,7 @@ const owner: any = {
   saveSettings() {}, onEditorUpdate() {}, deleteTask: async () => undefined,
   assertWritable() {}, run: async (fn: () => unknown) => fn(), contextFor: () => null,
   pickProjects() {}, setHideClosedProjects(value: boolean) { owner.settings.hideClosedProjects = value; }, saveModule: async () => undefined, refresh() {},
-  repo: { projectFolder: () => 'Tasks/Projects', taskColor: (t: any) => t.projects?.length ? '#3b82f6' : null, projectColor: () => '#3b82f6', projectBudgets: () => ({ total: null, day: null, week: null, month: null }), list: async () => [browseTask, doneTask, activeTask, canceledTask], file: (path: string) => path.startsWith('Tasks/') || path.startsWith('Daily/2026-03') ? { path } : null, read: async () => showPanelTask ? panelTask : task, taskPath: () => 'Tasks/task1234.md', sourcePath: () => 'Tasks/task1234.md', taskFile: () => ({ path: 'Tasks/task1234.md' }), resolve: async () => ({ path: 'Tasks/task1234.md' }), readText: async () => note, parentOf: async () => null, subtasksOf: async (t: any) => t.id === task.id ? [doneTask, activeTask, newTask('A third subtask whose long title has to wrap on a narrow phone', 'task9003'), canceledTask] : [], progress: async () => null },
+  repo: { projectFolder: () => 'Tasks/Projects', taskColor: (t: any) => t.projects?.length ? '#3b82f6' : null, projectColor: () => '#3b82f6', projectBudgets: () => ({ total: null, day: null, week: null, month: null }), list: async () => [browseTask, doneTask, activeTask, canceledTask], file: (path: string) => path.startsWith('Tasks/') || path.startsWith('Daily/2026-03') || path === 'Research and project notes.md' ? { path } : null, read: async () => showPanelTask ? panelTask : task, taskPath: () => 'Tasks/task1234.md', sourcePath: () => 'Tasks/task1234.md', taskFile: () => ({ path: 'Tasks/task1234.md' }), resolve: async () => ({ path: 'Tasks/task1234.md' }), readText: async () => note, parentOf: async () => null, subtasksOf: async (t: any) => t.id === task.id ? [doneTask, activeTask, newTask('A third subtask whose long title has to wrap on a narrow phone', 'task9003'), canceledTask] : [], progress: async () => null },
    service: { daily: { path: (d: string) => `Daily/${d}.md`, open: async () => null, followed: () => false, setup: () => ({ dailyFolder: "Daily", dailyFormat: "YYYY-MM-DD", dailyTemplate: "" }) }, refs: async () => [], retiredWork: async () => [], reconcile: async () => undefined, resolve: async (context: any) => ({ text: noteTasksDoc, line: context.line }) },
    taskSourceEditor: () => ({ editor: noteTasksEditor, file: noteTasksFile }), taskLines: async () => parseTasks(noteTasksDoc),
 };
@@ -105,6 +105,7 @@ const continueList = Prec.low(keymap.of([{ key: 'Enter', run: view => { const at
     owner.selectedTaskId = task.id; view.calendarMode = 'Month';
     root.appendChild(view.contentEl); view.module = ''; view.editingTitle = false;
     view.editingModule = tab === 'InlineEditor' ? 'Description' : '';
+    view.selectedProject = '';
     view.tab = tab === 'InlineEditor' ? 'Task' : tab as typeof view.tab; await view.render();
   }
   await Promise.resolve();

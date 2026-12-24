@@ -34,6 +34,8 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     title: "What's new in Organized 0.3.0",
     intro: "Smoother choosing on a phone, and ready for Obsidian 1.16.",
     items: [
+      { title: "Spot forgotten tasks in the Projects tab", text: "Every task there now shows what brings it up again: a repeat symbol with its rule, a calendar with its day, or Today when it is in today's note. A day that has passed is red. No date in orange means the task has none of these and is easily forgotten." },
+      { title: "Project settings where you expect them", text: "Choose a project in the Projects tab to set its colour and budgets or open its note. With All projects chosen you see only the tasks." },
       { title: "Tick a project, tap outside, done", text: "The project picker keeps what you ticked however you close it: a tap outside, Back, Esc or Save links. Before, a tap outside dropped the choice and left the todo looking done. To undo a choice, open the picker again and untick it." },
       { title: "Paste pictures into a description", text: "Copy a picture and paste it while you edit a task's Description in the side panel. It is saved with your other attachments and shown in the description; there is no need to open the task note." },
       { title: "A shorter notice for carried tasks", text: "When unfinished tasks come along to today, the notice says how many and names the first ones. On a phone Undo sits beside the text, so it covers less of your note." },

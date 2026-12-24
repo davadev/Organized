@@ -416,10 +416,24 @@ describe('compact calendar and contextual task inspector', () => {
     const dated = await repo.create('Dated'); await repo.update(dated.id, t => ({ ...t, scheduled: '2026-03-09', projects: ['P.md'] })); const hidden = await repo.create('Hidden date'); await repo.update(hidden.id, t => ({ ...t, scheduled: '2026-03-09', projects: ['P.md'] }));
     const fav = await repo.create('Only star'); await repo.update(fav.id, t => ({ ...t, starred: true, projects: ['P.md'] }));
     view.tab = 'Projects'; view.selectedProject = 'P.md'; await view.render(); await flush(); expect(card(view, 'Dated').querySelector('.organized-list-date')?.textContent).toBe('2026-03-09'); expect(card(view, 'Only star').querySelector('.organized-list-star')).toBeTruthy();
-    owner.settings.showScheduledDate = false; await view.render(); await flush(); expect(card(view, 'Hidden date').querySelector('.organized-list-meta')).toBeNull(); owner.settings.showScheduledDate = true; await view.render(); await flush();
+    owner.settings.showScheduledDate = false; await view.render(); await flush(); expect(card(view, 'Hidden date').querySelector('.organized-list-meta')?.textContent).toBe(''); expect(card(view, 'Hidden date').querySelector('.organized-list-when-icon')?.getAttribute('aria-label')).toContain('2026-03-09'); owner.settings.showScheduledDate = true; await view.render(); await flush();
     const icons = Array.from(view.contentEl.querySelectorAll<HTMLElement>('.organized-list-status')); expect(icons.map(icon => icon.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['open', 'in progress', 'completed', 'canceled']));
     for (const icon of icons) { expect(icon.textContent).toBe(''); expect(icon.getAttribute('role')).toBe('img'); expect(icon.getAttribute('title')).toBe(icon.getAttribute('aria-label')); }
-    expect(view.contentEl.querySelector('.organized-list-meta')?.textContent).toContain('high'); expect(card(view, 'Is open').querySelector('.organized-list-meta')).toBeNull();
+    expect(view.contentEl.querySelector('.organized-list-meta')?.textContent).toContain('high'); expect(card(view, 'Is completed').querySelector('.organized-list-meta')).toBeNull();
+  });
+  it('tells in the Projects tab whether a task repeats, has a day, is in today\'s note or is brought up by nothing', async () => {
+    const { view, repo, owner, add } = await fixture(); owner.settings.hideClosedProjects = false; vi.setSystemTime(new Date(2026, 2, 4, 12)); const ids: Record<string, string> = {};
+    const make = async (title: string, change: object = {}) => { const task = await repo.create(title); ids[title] = task.id; await repo.update(task.id, t => ({ ...t, projects: ['P.md'], ...change })); };
+    await make('Orphan'); await make('Running', { status: 'in_progress' }); await make('Weekly', { recurring: true, recurrence: 'weekdays' }); await make('Ahead', { scheduled_dates: ['2026-03-09', '2026-03-11'] }); await make('Late', { scheduled: '2026-03-01' });
+    await make('Here'); await make('Late but here', { scheduled: '2026-03-01' }); await make('Moved on'); await make('Finished', { status: 'completed' }); await make('Finished late', { status: 'completed', scheduled: '2026-03-01' }); await make('Stuck', { status: 'blocked', blocked_kind: 'waiting' });
+    await add('Daily/2026-03-04.md', `- [ ] Here <!--organized:${ids.Here}-->\n- [ ] Late but here <!--organized:${ids['Late but here']}-->\n- [>] Moved on <!--organized:${ids['Moved on']}-->`);
+    view.tab = 'Projects'; await view.render(); await flush();
+    const when = (title: string) => Array.from(card(view, title).querySelectorAll<HTMLElement>('.organized-list-when')).map(el => `${el.dataset.when}:${el.textContent}`);
+    expect(when('Orphan')).toEqual(['none:No date']); expect(when('Running')).toEqual(['none:No date']); expect(when('Weekly')).toEqual(['repeat:Every weekday']); expect(when('Ahead')).toEqual(['date:2026-03-09 +1']); expect(when('Late')).toEqual(['past:2026-03-01']);
+    expect(when('Here')).toEqual(['today:Today']); expect(when('Late but here')).toEqual(['date:2026-03-01']); expect(when('Moved on')).toEqual(['none:No date']); expect(when('Finished')).toEqual([]); expect(when('Finished late')).toEqual(['date:2026-03-01']); expect(when('Stuck')).toEqual([]);
+    expect(card(view, 'Stuck').querySelector('.organized-list-meta')?.textContent).toContain('waiting');
+    // Other lists stay as they were.
+    await repo.update(ids.Orphan, t => ({ ...t, starred: true })); view.tab = 'Favorites'; await view.render(); await flush(); expect(card(view, 'Orphan').querySelector('.organized-list-when')).toBeNull();
   });
   it('draws time kept in daily notes by retired tasks and opens that note from the block', async () => {
     const { view, add, service, files, h: _h } = await fixture() as any; vi.setSystemTime(new Date(2026, 2, 4, 15, 0, 0));
@@ -457,11 +471,13 @@ describe('compact calendar and contextual task inspector', () => {
     const blueCard = card(view, 'Blue task'); expect(blueCard.hasAttribute('data-project')).toBe(false); expect(blueCard.getAttribute('data-status')).toBe('completed');
     const blueChip = blueCard.querySelector<HTMLElement>('.organized-chip')!; expect(blueChip.textContent).toBe('Blue'); expect(blueChip.hasAttribute('data-project')).toBe(true); expect(blueChip.style.getPropertyValue('--organized-chip-bg')).toBe(rgbOf('#3b82f6'));
     expect(card(view, 'Gray task').querySelector('.organized-chip')!.hasAttribute('data-project')).toBe(false);
-    const rows = Array.from(view.contentEl.querySelectorAll<HTMLElement>('.organized-color-row')); expect(rows.map(row => row.querySelector('.organized-color-name')!.textContent)).toEqual(['Blue', 'Plain']);
-    const inputs = rows.map(row => row.querySelector<HTMLInputElement>('input[type=color]')!); expect(inputs.map(input => input.value)).toEqual(['#3b82f6', '#808080']); expect(rows[0].querySelector('.organized-color-clear')).toBeTruthy(); expect(rows[1].querySelector('.organized-color-clear')).toBeNull();
-    const swatches = rows.map(row => row.querySelector<HTMLElement>('.organized-color-swatch')!); expect(swatches.map(swatch => swatch.style.getPropertyValue('--organized-swatch'))).toEqual(['#3b82f6', '#808080']); expect(inputs.every((input, n) => input.parentElement === swatches[n])).toBe(true);
-    inputs[1].value = '#22c55e'; inputs[1].dispatchEvent(new Event('input')); expect(swatches[1].style.getPropertyValue('--organized-swatch')).toBe('#22c55e'); inputs[1].dispatchEvent(new Event('change')); for (let n = 0; n < 6; n++) await flush(); expect(repo.projectColor(`${folder}/Plain.md`)).toBe('#22c55e');
-    (rows[0].querySelector('.organized-color-clear') as HTMLElement).click(); for (let n = 0; n < 6; n++) await flush(); expect(repo.projectColor(blue.path)).toBeNull();
+    // All projects: a list only. Colour and budgets belong to the project that is chosen.
+    expect(view.contentEl.querySelector('.organized-project-settings')).toBeNull(); expect(view.contentEl.querySelector('input[type=color]')).toBeNull();
+    const chosen = async (project: string) => { view.selectedProject = project; await view.render(); for (let n = 0; n < 6; n++) await flush(); const row = view.contentEl.querySelector<HTMLElement>('.organized-project-settings')!; return { row, input: row.querySelector<HTMLInputElement>('input[type=color]')!, swatch: row.querySelector<HTMLElement>('.organized-color-swatch')! }; };
+    const plain = await chosen(`${folder}/Plain.md`); expect(plain.input.value).toBe('#808080'); expect(plain.input.getAttribute('aria-label')).toBe('Color of Plain'); expect(plain.row.querySelector('.organized-color-clear')).toBeNull(); expect(plain.input.parentElement).toBe(plain.swatch);
+    plain.input.value = '#22c55e'; plain.input.dispatchEvent(new Event('input')); expect(plain.swatch.style.getPropertyValue('--organized-swatch')).toBe('#22c55e'); plain.input.dispatchEvent(new Event('change')); for (let n = 0; n < 6; n++) await flush(); expect(repo.projectColor(`${folder}/Plain.md`)).toBe('#22c55e');
+    const first = await chosen(blue.path); expect(first.input.value).toBe('#3b82f6'); expect(first.swatch.style.getPropertyValue('--organized-swatch')).toBe('#3b82f6');
+    (first.row.querySelector('.organized-color-clear') as HTMLElement).click(); for (let n = 0; n < 6; n++) await flush(); expect(repo.projectColor(blue.path)).toBeNull(); view.selectedProject = '';
     await repo.update(tinted.id, t => ({ ...t, status: 'completed' })); await service.setProjectColor(blue.path, '#ef4444');
     view.tab = 'Calendar'; view.calendarMode = 'Day'; view.selectedDate = '2026-03-04'; await view.render(); const blocks = Array.from(view.contentEl.querySelectorAll<HTMLElement>('.organized-block'));
     expect(blocks.map(b => [b.querySelector('.organized-block-title')!.textContent, b.style.getPropertyValue('--organized-project-rgb'), b.getAttribute('data-status')]).sort()).toEqual([['Blue task', softTint('#ef4444'), 'completed'], ['Gray task', softTint('#22c55e'), 'open']].sort());
@@ -645,8 +661,8 @@ describe('compact calendar and contextual task inspector', () => {
     expect(bars[2].querySelector('.organized-budget-over')).not.toBeNull();
     owner.selectedTaskId = blank.id; await view.render(); await flush(); expect(view.contentEl.querySelector('.organized-card-summary')).not.toBeNull(); expect(view.contentEl.querySelectorAll('.organized-budget-bar')).toHaveLength(3);
     owner.selectedTaskId = free.id; await view.render(); await flush(); expect(view.contentEl.querySelector('.organized-budget-bar')).toBeNull();
-    view.tab = 'Projects'; await view.render(); await flush(); const summaries = Array.from(view.contentEl.querySelectorAll('summary')).map(x => x.textContent); expect(summaries).toContain('Project budgets');
-    const edit = button(view.contentEl, 'Edit budget of Site'); expect(edit.textContent).toBe('Edit budget'); expect(button(view.contentEl, 'Set budget of Plain').textContent).toBe('Set budget');
+    view.tab = 'Projects'; await view.render(); await flush(); expect(button(view.contentEl, 'Edit budget of Site')).toBeUndefined(); view.selectedProject = project.path; await view.render(); await flush();
+    const edit = button(view.contentEl, 'Edit budget of Site'); expect(edit.textContent).toBe('Edit budget');
     edit.click(); await flush(); const modal = Modal.instances.at(-1) as unknown as ProjectBudgetModal; const fields = Array.from(modal.contentEl.querySelectorAll<HTMLInputElement>('input')); fields[3].value = '40'; fields[1].value = ''; fields[2].value = '';
     Array.from(modal.contentEl.querySelectorAll('button')).find(b => b.textContent === 'Save')!.click(); for (let n = 0; n < 6; n++) await flush(); expect(repo.projectBudgets(project.path)).toEqual({ total: 36000, day: null, week: null, month: 144000 });
   });
@@ -674,11 +690,11 @@ describe('compact calendar and contextual task inspector', () => {
     vi.setSystemTime(new Date(2026, 2, 11, 9, 30, 0)); await view.render(); await flush(); expect(texts()).toEqual(['0 min left of 1h', '1h tracked · 20 min over budget']);
     expect(view.contentEl.querySelectorAll('.organized-budget-over-text')).toHaveLength(1);
   });
-  it('lists every project in Project budgets and keeps them apart when two share a name', async () => {
+  it('keeps the settings of two projects apart when they share a name', async () => {
     const { view, repo, add, owner } = await fixture(); await add('One/Site.md', '---\norganized_type: project\norganized_budget_daily: 1\n---\n'); await add('Two/Site.md', '---\norganized_type: project\n---\n');
     const task = await repo.create('Linked'); await repo.update(task.id, t => ({ ...t, projects: ['One/Site.md', 'Two/Site.md'] })); owner.rememberProjects(['One/Site.md', 'Two/Site.md']);
-    view.tab = 'Projects'; await view.render(); await flush(); const rows = Array.from(view.contentEl.querySelectorAll('.organized-budget-row'));
-    expect(rows.map(r => r.querySelector('.organized-budget-name')!.textContent)).toEqual(['One/Site', 'Two/Site']); expect(rows.map(r => r.querySelector('button')!.textContent)).toEqual(['Edit budget', 'Set budget']);
+    view.tab = 'Projects'; view.selectedProject = 'One/Site.md'; await view.render(); await flush(); expect(button(view.contentEl, 'Edit budget of One/Site')).toBeTruthy(); expect(button(view.contentEl, 'Set budget of Two/Site')).toBeUndefined();
+    view.selectedProject = 'Two/Site.md'; await view.render(); await flush(); expect(button(view.contentEl, 'Set budget of Two/Site').textContent).toBe('Set budget'); expect(button(view.contentEl, 'Edit budget of One/Site')).toBeUndefined();
   });
   it('puts priority, schedule, recurrence and projects in one strip of pills, with no card titles of their own', async () => {
     const { owner, view, repo, add } = await fixture(); const folder = repo.projectFolder(); const blue: any = await add(`${folder}/A very long project name that must not stretch the panel.md`, '---\norganized_type: project\norganized_color: "#3b82f6"\n---\n'); const plain: any = await add(`${folder}/Plain.md`, '---\norganized_type: project\n---\n');
