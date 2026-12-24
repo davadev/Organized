@@ -77,7 +77,25 @@ export class Repository {
   private parsed = new Map<string, { stamp: string; frontmatter: Record<string, unknown> }>();
   /** Bumped whenever an entry of `parsed` is dropped: a read that was under way across the drop must not put its older text back. */
   private dropped = 0;
-  private forget(path: string): void { this.dropped++; this.parsed.delete(path); }
+  private forget(path: string): void { this.dropped++; this.parsed.delete(path); this.mentioned.delete(path); }
+  /** Which tasks have a todo in each note, by the note's stamp, so finding a task's todos reads only the notes that hold one and those that changed, not the whole vault. */
+  private mentioned = new Map<string, { stamp: string; ids: ReadonlySet<string> }>();
+  /** The ids of the tasks that have a todo in a note. */
+  async idsIn(file: TFile): Promise<ReadonlySet<string>> {
+    const read = async () => { const text = await this.readText(file); return new Set(text.includes("<!--organized:") ? parseTasks(text).flatMap(t => t.id ? [t.id] : []) : []); };
+    // As for `properties`: unsaved text is never cached, and neither is a read that a change of the note overtook.
+    if (this.activeEditor()?.file.path === file.path) return read();
+    const stamp = `${file.stat.mtime}:${file.stat.size}`; const hit = this.mentioned.get(file.path); if (hit?.stamp === stamp) return hit.ids;
+    const seen = this.dropped; const ids = await read(); if (seen === this.dropped) this.mentioned.set(file.path, { stamp, ids }); return ids;
+  }
+  /** Notes that hold a todo of the task. */
+  async notesWith(id: string): Promise<TFile[]> {
+    const files = this.app.vault.getMarkdownFiles(); const ids = await inBatches(files, file => this.idsIn(file)); return files.filter((_file, i) => ids[i].has(id));
+  }
+  /** Whether a note was last seen holding a todo of the task; false before the note was read once. */
+  mentions(notePath: string, id: string): boolean { return this.mentioned.get(notePath)?.ids.has(id) === true; }
+  /** Reads a note that changed again; nothing before notes were first looked through. */
+  async noteChanged(file: TFile): Promise<void> { if (!this.mentioned.size) return; this.forget(file.path); await this.idsIn(file); }
   /** The properties of a task note. The text is read and parsed only when the note changed since last time, so redrawing the panel does not read the whole task folder again. */
   async properties(file: TFile): Promise<Record<string, unknown>> {
     // Unsaved text in the editor is newer than the disk, so it is never cached.
@@ -141,6 +159,15 @@ export class Repository {
   async parentOf(id: string): Promise<Task | null> {
     const file = this.taskFile(id); if (!file) return null;
     return (await this.list()).find(t => t.subtasks.some(link => this.fileOfLink(link) === file)) ?? null;
+  }
+  /** The parent's id of every task that is a subtask, in one pass over the tasks (`parentOf` for many at once). */
+  async parents(): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    for (const parent of await this.list()) for (const link of parent.subtasks) {
+      const file = this.fileOfLink(link); if (!file) continue;
+      const id = this.idOfPath.get(file.path)!; if (!found.has(id)) found.set(id, parent.id);
+    }
+    return found;
   }
   /** Learns what one task note claims (after it was created, changed or synced in). */
   async track(file: TFile): Promise<void> {
@@ -336,11 +363,12 @@ export class Repository {
   convertedTo(notePath: string): string[] {
     return this.app.vault.getMarkdownFiles().filter(f => this.isTaskRecord(f.path) && this.app.metadataCache.getFileCache(f)?.frontmatter?.converted_to === notePath).map(f => this.idOf(f, object(this.app.metadataCache.getFileCache(f)?.frontmatter)));
   }
-  /** Every todo that carries `id`, by note. Notes are read a few at a time and only parsed when their text names the id, so a status change does not wait on the whole vault one note after another. */
+  /** Every todo that carries `id`, by note. Only notes known to hold one, new notes and changed ones are read (see `idsIn`), so a status change does not wait on the whole vault. */
   async occurrences(id: string): Promise<{ file: TFile; text: string; tasks: TaskLine[] }[]> {
     const files = this.app.vault.getMarkdownFiles().filter(file => !this.isTaskRecord(file.path));
     const found = await inBatches(files, async file => {
-      const text = await this.readText(file); const tasks = text.includes(id) ? parseTasks(text).filter(t => t.id === id) : [];
+      if (!(await this.idsIn(file)).has(id)) return null;
+      const text = await this.readText(file); const tasks = parseTasks(text).filter(t => t.id === id);
       return tasks.length ? { file, text, tasks } : null;
     });
     return found.filter((entry): entry is { file: TFile; text: string; tasks: TaskLine[] } => entry !== null);

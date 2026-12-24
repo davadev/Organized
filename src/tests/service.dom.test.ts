@@ -273,7 +273,7 @@ describe("repository and explicit task actions", () => {
     await h.service.refs(task.id); h.confirm.mockResolvedValue(true); expect(await h.service.deleteTask(task.id)).toBe(true);
     expect(h.confirm).toHaveBeenLastCalledWith(expect.stringContaining('Delete me'), 'Delete task', 'Delete');
     expect(h.texts.get('Daily/2020-01-01.md')).not.toContain(task.id); expect(h.texts.get('Daily/2020-01-01.md')).toContain('Keep this'); expect(h.texts.get('Project.md')).toBe('');
-    expect(h.raw.fileManager.trashFile).toHaveBeenCalledOnce(); expect(await h.repo.list()).toEqual([]); expect((h.service as any).references).toBeNull();
+    expect(h.raw.fileManager.trashFile).toHaveBeenCalledOnce(); expect(await h.repo.list()).toEqual([]);
     const missing = await h.repo.create('Missing note');
     const gonePath = h.repo.taskFile(missing.id)!.path; h.confirm.mockImplementationOnce(async () => { h.files.delete(gonePath); h.texts.delete(gonePath); return true; });
     await expect(h.service.deleteTask(missing.id)).rejects.toThrow('missing');
@@ -287,11 +287,11 @@ describe("repository and explicit task actions", () => {
   it("indexes references lazily, updates deletions, suppresses other recurring daily dates", async () => {
     const h = harness(); const task = await h.repo.create('Refs'); const line = `- [ ] Refs <!--organized:${task.id}-->`;
     const project: any = await h.add('Project.md', line); await h.add('Daily/2020-01-01.md', line); await h.add(`Daily/${localDate()}.md`, line);
-    await h.service.index(project); expect(h.raw.vault.read).not.toHaveBeenCalledWith(project);
+    await h.repo.noteChanged(project); expect(h.raw.vault.read).not.toHaveBeenCalledWith(project);
     expect(await h.service.refs(task.id)).toEqual([`Daily/${localDate()}.md`, 'Daily/2020-01-01.md', 'Project.md']);
     await h.repo.update(task.id, t => ({ ...t, recurring: true })); expect(await h.service.refs(task.id)).toEqual([`Daily/${localDate()}.md`, 'Project.md']);
-    h.texts.set(project.path, ''); await h.service.index(project); expect(await h.service.refs(task.id)).toEqual([`Daily/${localDate()}.md`]);
-    h.service.forget(`Daily/${localDate()}.md`); expect(await h.service.refs(task.id)).toEqual([]);
+    h.texts.set(project.path, ''); await h.repo.noteChanged(project); expect(await h.service.refs(task.id)).toEqual([`Daily/${localDate()}.md`]);
+    h.files.delete(`Daily/${localDate()}.md`); expect(await h.service.refs(task.id)).toEqual([]);
   });
   it("handles marker lifecycles and priority scope without touching visual-only markers", async () => {
     const h = harness(); const task = await h.repo.create('Actions'); const file: any = await h.add('Note.md', `- [!] Actions <!--organized:${task.id}-->`);

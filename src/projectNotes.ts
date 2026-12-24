@@ -1,4 +1,4 @@
-import { childBase, parseTasks, PROJECT_ONGOING, PROJECT_SECTIONS } from "./codec";
+import { childBase, ID, parseTasks, PROJECT_ONGOING, PROJECT_SECTIONS, TaskLine } from "./codec";
 import { validColor } from "./colors";
 import { localDate, Section, validDate } from "./model";
 import { BUDGET_KEYS, budgetSeconds, COLOR_KEY, hasStart, PROJECT_KEY, splitNote, START_KEY } from "./repository";
@@ -9,6 +9,8 @@ export interface ProjectRow { id: string; marker: string; title: string; section
 export const KEPT_HEADING = "Kept from the old note";
 
 const BOARD = [PROJECT_SECTIONS.open, PROJECT_SECTIONS.in_progress, PROJECT_ONGOING, PROJECT_SECTIONS.completed, PROJECT_SECTIONS.canceled] as const;
+/** A title as one line of a list, without a hidden link of another task that a merge glued to it. */
+const titleOf = (row: ProjectRow): string => row.title.replace(ID, " ").replace(/\s+/g, " ").trim();
 /** The board heading a heading's text stands for, in any case; undefined for a heading of the person's own. */
 const boardName = (text: string): string | undefined => [...BOARD, KEPT_HEADING].find(name => name.toLowerCase() === text.toLowerCase());
 const indent = (raw: string): number => /^\s*/.exec(raw)![0].replace(/\t/g, "    ").length;
@@ -26,16 +28,19 @@ const placed = (blocks: string[][] = [], base: string): string[] => blocks.map(t
   // Rows indented with the same characters keep the rest as it is; tabs mixed with spaces are measured instead.
   return block.map(row => base + (row.startsWith(lead) ? row.slice(lead.length) : " ".repeat(Math.max(0, indent(row) - indent(block[0]))) + row.trimStart()));
 });
-/** Linked todo lines by line number, read from the text alone: a line a sync left indented under nothing is code to Markdown, but still a copy of its task. Fenced code is left out. */
-function linkedLines(lines: string[]): Map<number, string> {
+/**
+ * Linked todo lines by line number: what Markdown reads as todos, and lines a sync left indented under nothing (code to Markdown, but still a copy of their task). Fenced code is left out.
+ */
+function linkedLines(lines: string[], tasks: TaskLine[]): Map<number, string> {
   const found = new Map<number, string>(); let fence: string | null = null;
   lines.forEach((line, i) => {
-    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (mark && (fence === null || mark.startsWith(fence))) { fence = fence === null ? mark : null; return; }
-    const ids = fence === null && /^\s*(?:[-+*]|\d+[.)]) \[.\] /.test(line) ? [...line.matchAll(/<!--organized:([a-z0-9]+)-->/g)].filter(m => m[1] !== "repeat") : [];
+    if (fence !== null) { const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1]; if (close?.startsWith(fence)) fence = null; return; }
+    fence = /^\s*(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1] ?? null;
+    const ids = /^\s*(?:[-+*]|\d+[.)]) \[[^\]]\] /.test(line) ? [...line.matchAll(ID)] : [];
     if (ids.length === 1) found.set(i, ids[0][1]);
   });
-  return found;
+  for (const task of tasks) if (task.id) found.set(task.line, task.id);
+  return new Map([...found].sort(([a], [b]) => a - b));
 }
 /** The properties of the rebuilt note, as they were written. Properties that cannot be read or used are returned as `broken`; the colour, budgets and start date are picked out of them. */
 function properties(raw: string, today: string): { lines: string[]; broken: string } {
@@ -61,12 +66,22 @@ function properties(raw: string, today: string): { lines: string[]; broken: stri
 }
 
 /**
+ * The text with the blocks a sync writes for an edit made on two devices (`<<<<<<< LOCAL`, `=======`, `>>>>>>> REMOTE`) resolved to both sides, one after the other. A line both sides have is
+ * kept once, except where code is involved: its fences would no longer match.
+ */
+function withoutConflicts(text: string): string {
+  return text.replace(/^<{7}(?: .*)?\n([\s\S]*?)^={7}\n([\s\S]*?)^>{7}(?: .*)?(?:\n|$)/gm, (_block, ours: string, theirs: string) => {
+    if (ours.trim() === theirs.trim()) return ours;
+    const has = new Set(ours.split("\n")); return ours + (/^\s*(?:`{3}|~{3})/m.test(ours + theirs) ? theirs : theirs.split("\n").filter(line => !line.trim() || !has.has(line)).join("\n"));
+  });
+}
+/**
  * A project note written afresh from the tasks linked to it: every task once, under the heading for its status, subtasks under their parent when both share a heading.
  * Nothing the person wrote is dropped. Text above the first status heading stays on top, headings of their own stay below the board, what was nested under a task stays
  * under it, plain todos stay under their status heading, and anything else that stood under a status heading goes under `KEPT_HEADING`.
  */
 export function rebuildProject(text: string, rows: ProjectRow[], unit: string, today = localDate()): string {
-  const newline = text.includes("\r\n") ? "\r\n" : "\n"; const source = text.replace(/\r\n/g, "\n");
+  const newline = text.includes("\r\n") ? "\r\n" : "\n"; const source = withoutConflicts(text.replace(/\r\n/g, "\n"));
   // A closed block of properties, or (when a sync lost the closing line) the lines that read like properties.
   const front = /^---\n([\s\S]*?)\n(?:---|\.\.\.)(?:\n|$)/.exec(source) ?? /^---\n((?:(?:[^\s#:-][^:\n]*:.*|[ \t]+\S.*|- .*)(?:\n|$))*)(?:---(?:\n|$))?/.exec(source);
   const { lines: head, broken } = properties(front?.[1] ?? "", today);
@@ -77,7 +92,7 @@ export function rebuildProject(text: string, rows: ProjectRow[], unit: string, t
 
   // Which block each line belongs to, as `key\nline`: one copy of a task of the project (key: its id), a plain todo under a status heading (key: the heading), or none.
   const owner: (string | null)[] = lines.map(() => null); const gone = new Set<number>(); const first = new Map<string, number>();
-  for (const [line, id] of linkedLines(lines)) if (known.has(id)) { gone.add(line); if (!first.has(id)) first.set(id, line); owner.fill(`${id}\n${line}`, line, ownEnd(lines, line)); }
+  for (const [line, id] of linkedLines(lines, tasks)) if (known.has(id)) { gone.add(line); if (!first.has(id)) first.set(id, line); owner.fill(`${id}\n${line}`, line, ownEnd(lines, line)); }
   for (const task of tasks) {
     const section = task.section.at(-1); const name = section && boardName(section.text);
     if (task.id || !name || name === KEPT_HEADING || owner[task.line] !== null) continue;
@@ -102,7 +117,7 @@ export function rebuildProject(text: string, rows: ProjectRow[], unit: string, t
   const written = new Set<string>();
   const write = (row: ProjectRow, base: string): string[] => {
     if (written.has(row.id)) return []; written.add(row.id);
-    const line = `${base}- [${row.marker}] ${row.title} <!--organized:${row.id}-->`; const inner = childBase(line, unit);
+    const line = `${base}- [${row.marker}] ${titleOf(row)} <!--organized:${row.id}-->`; const inner = childBase(line, unit);
     return [line, ...placed(nested.get(row.id), inner),
       ...ordered.filter(child => child.parent === row.id && child.section === row.section).flatMap(child => write(child, inner))];
   };
@@ -117,9 +132,15 @@ export function rebuildProject(text: string, rows: ProjectRow[], unit: string, t
   const kept = [...trimmed(loose), ...(broken ? ["", "````yaml", ...broken.split("\n"), "````"] : [])];
   if (kept.length) blocks.push([`## ${KEPT_HEADING}`], trimmed(kept));
   blocks.push(trimmed(own));
-  const result = `${blocks.filter(block => block.length).map(block => block.join("\n")).join("\n\n")}\n`;
-  // Text such as an unclosed code block can swallow the list after it; such a note is left for the person.
-  const listed = parseTasks(result).flatMap(task => task.id && known.has(task.id) ? [task.id] : []);
-  if (listed.length !== rows.length) throw new Error("The rebuilt note would not list every task; preserved.");
+  const finish = (parts: string[][]) => `${parts.filter(block => block.length).map(block => block.join("\n")).join("\n\n")}\n`;
+  const complete = (result: string) => parseTasks(result).filter(task => task.id && known.has(task.id)).length === rows.length;
+  let result = finish(blocks);
+  if (!complete(result)) {
+    // Text such as an unclosed code block swallows the list after it. The board then stands alone and the whole old text goes below it as one code block, where it can swallow nothing.
+    nested.clear(); written.clear(); const fence = "`".repeat(Math.max(3, ...[...source.matchAll(/`+/g)].map(run => run[0].length)) + 1);
+    const board = BOARD.flatMap(name => { const here = ordered.filter(row => row.section === name); return here.length || name !== PROJECT_SECTIONS.canceled ? [[`## ${name}`], [...here.filter(top), ...here].flatMap(row => write(row, ""))] : []; });
+    result = finish([["---", ...head, "---"], ...board, [`## ${KEPT_HEADING}`], [fence, ...source.trimEnd().split("\n"), fence]]);
+    if (!complete(result)) throw new Error("a task title cannot be written as a todo");
+  }
   return result.replace(/\n/g, newline);
 }

@@ -40,6 +40,8 @@ export class OrganizedInspectorView extends ItemView {
   editingTitle = false;
   referencesOpen = false;
   private renderId = 0;
+  /** A redraw was left out because a field of the panel had the focus; it is made up for once the field is left. */
+  private behind = false;
   private placed = "";
   private sessionsOpen = false;
   private plannedOpen = false;
@@ -81,6 +83,8 @@ export class OrganizedInspectorView extends ItemView {
     this.registerEvent(this.app.workspace.on("layout-change", () => this.dismissKeyboard()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.dismissKeyboard()));
     this.contentEl.addEventListener("pointerdown", () => this.dismissKeyboard(), { capture: true });
+    // A moment later, so a button pressed to leave the field still gets its click.
+    this.contentEl.addEventListener("focusout", () => { if (this.behind) this.owner.refreshSoon(false); });
     this.dismissKeyboard(); return this.render();
   }
   /** Puts away the note's keyboard while the panel is showing on a phone; an input in a dialog or in the panel itself is left alone. */
@@ -94,7 +98,8 @@ export class OrganizedInspectorView extends ItemView {
   async render(): Promise<void> {
     const host = this.contentEl;
     // A task refresh must never destroy an input the user is editing. It also must not bump the generation, or a render already in flight would abandon its own DOM.
-    if (host.contains(host.doc.activeElement) && ["INPUT", "TEXTAREA", "SELECT"].includes(host.doc.activeElement!.tagName)) return;
+    if (host.contains(host.doc.activeElement) && ["INPUT", "TEXTAREA", "SELECT"].includes(host.doc.activeElement!.tagName)) { this.behind = true; return; }
+    this.behind = false;
     const generation = ++this.renderId;
     this.removeChild(this.markdown);
     this.markdown = this.addChild(new Component());
@@ -320,7 +325,7 @@ export class OrganizedInspectorView extends ItemView {
     const swatch = field.createSpan({ cls: "organized-color-swatch" }); swatch.setCssProps({ "--organized-swatch": current ?? "#808080" }); field.createSpan({ text: "Color" });
     const input = swatch.createEl("input", { type: "color", cls: "organized-color-input", attr: { "aria-label": `Color of ${name}` } }); input.value = current ?? "#808080";
     input.addEventListener("input", () => swatch.setCssProps({ "--organized-swatch": input.value }));
-    input.addEventListener("change", () => { void this.owner.run(() => this.owner.service.setProjectColor(project, input.value)); });
+    input.addEventListener("change", () => { input.blur(); void this.owner.run(() => this.owner.service.setProjectColor(project, input.value)); });
     if (current) { const clear = this.button(row, "Clear", () => this.owner.run(() => this.owner.service.setProjectColor(project, null))); clear.addClass("organized-color-clear"); clear.setAttribute("aria-label", `Clear color of ${name}`); }
     const budgets = this.owner.repo.projectBudgets(project); const word = this.budgeted(project) ? "Edit" : "Set";
     this.button(row, `${word} budget`, () => new ProjectBudgetModal(this.app, name, budgets, next => this.owner.run(() => this.owner.service.setProjectBudgets(project, next))).open()).setAttribute("aria-label", `${word} budget of ${name}`);
@@ -819,6 +824,8 @@ export class OrganizedInspectorView extends ItemView {
     const choose = (task: Task) => this.chooseTask(task, "Projects");
     const linked = tasks.flatMap(t => t.projects); this.owner.rememberProjects(linked);
     const projects = [...new Set([...this.owner.settings.knownProjects.filter(p => this.owner.repo.file(p)), ...linked])];
+    // A chosen project that is gone (deleted, its last link removed) would leave the filter blank over an empty list.
+    if (!projects.includes(this.selectedProject)) this.selectedProject = "";
     const projectSection = this.section(host, "Projects", projects.length);
     const field = projectSection.createDiv({ cls: "organized-field" });
     field.createEl("label", { cls: "organized-field-label", text: "Filter by project", attr: { for: "organized-project-filter" } });

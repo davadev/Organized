@@ -150,6 +150,14 @@ A release line that was hunted by diff still hides bugs in code no diff touched.
     - Ask: does this assertion mean the same in every time zone? A test that only passes in the author's zone proves nothing about the others, and a failure under another zone is either a fragile test or a real product bug; decide which by reading the code under test, never by changing the zone until it passes.
     - Run: the WHOLE suite, not only the date tests, under `TZ=UTC`, `Pacific/Auckland` (+12/13, next day early), `America/Los_Angeles` (-8/-7, previous day late), `Europe/Prague` (DST) and `Asia/Kolkata` (half hour): `for tz in ...; do TZ=$tz npx vitest run; done`. Fix fragile tests to build instants from local fields.
 
+27. **Two parsers for one format, and refusals without a reason** (the project rebuild matched todo lines with its own regular expression: ids in capitals, inline code in triple backticks and an unclosed fence made the two disagree, and the safety check refused the note with no reason shown).
+    - Grep: `organized:(` outside `codec.ts`; `catch { failed.push(`.
+    - Ask: does a second reader accept exactly what the first one does? When a safety check refuses, does the person learn which note and why, and is there a fallback that still loses nothing?
+    - Test: every id form `validId` accepts, fences opened, closed and left open, and a table of odd notes that must all succeed.
+28. **The focused document or the newest record taken for the right one** (`activeDocument` at load is the settings' own document; an older notice's Undo used the newest change).
+    - Grep: `activeDocument`, `activeWindow`, `getActiveFile` in setup code; closures in notices and dialogs that read a field of the service when pressed.
+    - Test: start with another document focused; show two notices and press the older button.
+
 ## Method
 0. Pick the scope: a diff since the last stable, or the full sweep above when the line was already hunted by diff.
 1. Scope the diff; list changed behaviours.

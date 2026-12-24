@@ -8,7 +8,9 @@ import { splitNote } from "../repository";
 
 /** `legacyNames`: new task notes are renamed to `<id>.md`, the layout notes had before they were named after their titles (for tests of upgrades and of Retire's rename). */
 export function harness(legacyNames = false) {
-  const texts = new Map<string, string>(); const files = new Map<string, TFile | TFolder>();
+  const files = new Map<string, TFile | TFolder>(); let clock = 0;
+  // A note's stamp moves whenever its text does, as on a real disk.
+  const texts = new class extends Map<string, string> { set(key: string, text: string): this { const file = files.get(key); if (file instanceof TFile) file.stat = { ...file.stat, mtime: ++clock, size: text.length }; return super.set(key, text); } }();
   const events: Record<string, ((...args: any[]) => unknown)[]> = {};
   const layout: (() => void)[] = [];
   let active: { editor: Editor; file: TFile } | null = null;
