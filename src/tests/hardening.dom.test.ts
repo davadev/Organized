@@ -18,7 +18,7 @@ async function loaded(role?: 'secondary' | 'mirror') {
   await plugin.onload(); h.layout.forEach(fn => fn()); vi.useRealTimers(); await flush();
   return { h, plugin, command: (id: string) => (plugin as any).commands?.find((c: any) => c.id === id) };
 }
-const messages = () => Notice.instances.map(n => String(n.message));
+const messages = () => Notice.instances.map(n => n.text);
 const line = (id: string, marker = ' ', repeat = true) => `- [${marker}] Gym <!--organized:${id}-->${repeat ? ' <!--organized:repeat-->' : ''}`;
 
 describe('duplicate recurring lines', () => {
@@ -48,7 +48,7 @@ describe('duplicate recurring lines', () => {
   it('the command removes them, or says there are none', async () => {
     const { h, plugin } = await loaded(); const file: any = await h.add('Daily/y.md', `${line('abcd1234')}\n${line('abcd1234')}\n`);
     await (plugin as any).removeDuplicates(file); expect(h.texts.get('Daily/y.md')).toBe(`${line('abcd1234')}\n`);
-    Notice.instances.length = 0; await (plugin as any).removeDuplicates(file); expect(messages()).toEqual(['No duplicate recurring lines in this note.']);
+    Notice.instances.length = 0; await (plugin as any).removeDuplicates(file); expect(messages()).toEqual(['Nothing to clean up: No duplicate recurring lines in this note.']);
   });
 });
 
@@ -58,9 +58,9 @@ describe('missing recurring tasks on request', () => {
     const { h, plugin, task } = await setup(); const today = localDate(); const path = plugin.service.daily.path(today);
     await h.add(path, '# Day\n'); await h.add('Notes/n.md', ''); await (plugin as any).addMissingRecurring();
     expect(parseTasks(h.texts.get(path)!).filter(t => t.id === task.id)).toHaveLength(1); expect(messages().at(-1)).toContain('Added 1 task to'); expect(messages().at(-1)).toContain('Gym');
-    await (plugin as any).addMissingRecurring(); expect(messages().at(-1)).toBe(`Nothing was missing from ${today}.`);
+    await (plugin as any).addMissingRecurring(); expect(messages().at(-1)).toBe(`Nothing to add: Nothing was missing from ${today}.`);
     const later = nextDate(today); const laterFile: any = await h.add(plugin.service.daily.path(later), ''); h.setActive(laterFile, ''); await (plugin as any).addMissingRecurring(); expect(messages().at(-1)).toContain(later);
-    h.clearActive(); const notDaily: any = await h.add('Notes/m.md', ''); h.setActive(notDaily, ''); await (plugin as any).addMissingRecurring(); expect(messages().at(-1)).toBe(`Nothing was missing from ${today}.`);
+    h.clearActive(); const notDaily: any = await h.add('Notes/m.md', ''); h.setActive(notDaily, ''); await (plugin as any).addMissingRecurring(); expect(messages().at(-1)).toBe(`Nothing to add: Nothing was missing from ${today}.`);
     const past = plugin.service.daily.path('2020-01-01'); const pastFile: any = await h.add(past, ''); h.setActive(pastFile, ''); await (plugin as any).addMissingRecurring(); expect(h.texts.get(past)).toBe('');
   });
   it('is offered as commands that need a note, or fall back to today', async () => {

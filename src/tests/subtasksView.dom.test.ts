@@ -62,7 +62,7 @@ describe("subtasks in the Task tab", () => {
     const f = await fixture(); const loner = await f.owner.repo.create("Loner"); await f.show(loner.id); expect(f.view.contentEl.querySelector('[aria-label="Add subtask"]')).toBeNull();
     f.view.module = "Subtasks"; await f.view.render(); await flush(); expect(f.view.contentEl.textContent).not.toContain("done"); const add = () => f.view.contentEl.querySelector<HTMLButtonElement>(".organized-subtask-actions [aria-label=\"Add subtask\"]")!;
     expect(add().title).toBe("Add subtask");
-    Notice.instances.length = 0; add().click(); await flush(); expect(String(Notice.instances.at(-1)!.message)).toContain("Open the note that holds this todo once");
+    Notice.instances.length = 0; add().click(); await flush(); expect(String(Notice.instances.at(-1)!.text)).toContain("Open the note that holds this todo once");
     const text = `- [ ] Loner <!--organized:${loner.id}-->`; const note: any = await f.add("Daily.md", text); const editor = f.setActive(note, text); const addSubtask = vi.spyOn(f.owner, "addSubtask").mockResolvedValue();
     add().click(); await flush(); expect(addSubtask).toHaveBeenCalledWith(editor, note); expect(editor.getCursor()).toEqual({ line: 0, ch: 0 });
   });

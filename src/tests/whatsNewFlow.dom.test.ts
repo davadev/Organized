@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers(); });
 const flush = async () => { for (let i = 0; i < 120; i++) await Promise.resolve(); };
 const cards = () => Modal.instances.filter(m => m instanceof OnboardingModal) as OnboardingModal[];
 const news = () => Modal.instances.filter(m => m instanceof WhatsNewModal) as WhatsNewModal[];
-const notices = () => Notice.instances.map(n => String(n.message));
+const notices = () => Notice.instances.map(n => n.text);
 
 interface Start { data?: Record<string, unknown> | null; version?: string; running?: boolean; writable?: boolean }
 /** One start of Obsidian with Organized `version`: `data` is what data.json holds, `running` means the plugin is switched on or updated into a session that is already up. */
@@ -136,7 +136,7 @@ describe('the popup and its commands', () => {
   it('the command reopens the notes for this version at any time and says so when there are none', async () => {
     const s = await start({ data: { schemaVersion: 1, settings: { onboardingSeen: true, lastSeenVersion: '0.1.2' } } }); expect(news()).toHaveLength(0);
     (s.plugin as any).commands.find((c: any) => c.id === 'show-whats-new').callback(); expect(news()).toHaveLength(1);
-    const old = await start({ data: seen, version: '0.1.1' }); (old.plugin as any).commands.find((c: any) => c.id === 'show-whats-new').callback(); expect(news()).toHaveLength(0); expect(notices().at(-1)).toContain('no release notes');
+    const old = await start({ data: seen, version: '0.1.1' }); (old.plugin as any).commands.find((c: any) => c.id === 'show-whats-new').callback(); expect(news()).toHaveLength(0); expect(notices().at(-1)).toContain('No release notes');
   });
   it('the onboarding command and button reopen the tour without touching what was recorded', async () => {
     const s = await start({ data: { schemaVersion: 1, settings: { onboardingSeen: true, lastSeenVersion: '0.1.2' } } });

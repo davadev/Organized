@@ -49,7 +49,7 @@ describe('compact calendar and contextual task inspector', () => {
     const { view, owner, repo, add } = await fixture(); const task = await repo.create('Running'); await repo.update(task.id, t => ({ ...t, time_tracking_started_at: new Date().toISOString() })); await add(owner.service.daily.path(localDate()), '- [x] Done'); await view.render(); await flush();
     expect(Array.from(view.contentEl.querySelectorAll('.organized-stat strong')).map(el => el.textContent)).toEqual(['1', '1', '1']);
     vi.spyOn(repo, 'list').mockRejectedValueOnce(Error('read failed')); await view.render(); await flush(); expect(view.contentEl.textContent).toContain('unavailable');
-    const host = createDiv(); view.button(host, 'Throws', () => { throw Error('sync'); }).click(); expect(Notice.instances.at(-1)?.message).toContain('sync'); view.button(host, 'Rejects', async () => { throw Error('async'); }).click(); await flush(); expect(Notice.instances.at(-1)?.message).toContain('async');
+    const host = createDiv(); view.button(host, 'Throws', () => { throw Error('sync'); }).click(); expect(Notice.instances.at(-1)?.text).toContain('sync'); view.button(host, 'Rejects', async () => { throw Error('async'); }).click(); await flush(); expect(Notice.instances.at(-1)?.text).toContain('async');
   });
   it('shows only the requested description on a fresh task and edits it inline without exposing IDs', async () => {
     const { owner, view, repo } = await fixture(); const task = await repo.create('Test task'); owner.selectedTaskId = task.id; view.tab = 'Task'; view.module = 'Description';
@@ -153,7 +153,7 @@ describe('compact calendar and contextual task inspector', () => {
     owner.selectedTaskId = null; open.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); expect(owner.selectedTaskId).toBeNull();
     owner.selectedTaskId = null; open.createEl('a', { href: '#unhandled', text: 'unhandled' }).dispatchEvent(new MouseEvent('click', { bubbles: true })); await flush(); expect(owner.selectedTaskId).toBeNull();
     const render = vi.spyOn(view, 'render').mockImplementation(() => { throw new Error('sync render failure'); });
-    open.dispatchEvent(new MouseEvent('click', { bubbles: true })); expect(Notice.instances.at(-1)?.message).toContain('sync render failure'); render.mockRestore();
+    open.dispatchEvent(new MouseEvent('click', { bubbles: true })); expect(Notice.instances.at(-1)?.text).toContain('sync render failure'); render.mockRestore();
   });
   it('opens internal Markdown links from the task inspector using the task note as source', async () => {
     const { owner, view, repo } = await fixture();
@@ -237,7 +237,7 @@ describe('compact calendar and contextual task inspector', () => {
   });
   it('discards stale asynchronous task/project/reference results and re-resolves deleted links', async () => {
     const { owner, view, repo, add, files } = await fixture(); const task = await repo.create('Reference'); owner.selectedTaskId = task.id; view.tab = 'Task'; view.referencesOpen = true; await view.render(); expect(view.contentEl.textContent).toContain('No references found');
-    const file: any = await add('Other.md', `- [ ] Reference <!--organized:${task.id}-->`); await owner.repo.noteChanged(file); await view.render(); const link = button(view.contentEl, 'Other.md'); link.click(); await flush(); files.delete(file.path); link.click(); expect(Notice.instances.at(-1)?.message).toContain('renamed or removed');
+    const file: any = await add('Other.md', `- [ ] Reference <!--organized:${task.id}-->`); await owner.repo.noteChanged(file); await view.render(); const link = button(view.contentEl, 'Other.md'); link.click(); await flush(); files.delete(file.path); link.click(); expect(Notice.instances.at(-1)?.text).toContain('renamed or removed');
     let done!: (value: any) => void; vi.spyOn(repo, 'read').mockImplementationOnce(() => new Promise(r => { done = r; })); const old = view.render(); view.tab = 'Calendar'; await view.render(); done(task); await old; expect(view.contentEl.textContent).not.toContain('References');
     vi.spyOn(repo, 'list').mockImplementationOnce(() => new Promise(r => { done = r; })); view.tab = 'Projects'; const browse = view.render(); view.tab = 'Calendar'; await view.render(); done([]); await browse; expect(view.tab).toBe('Calendar');
     vi.spyOn(owner.service, 'refs').mockImplementationOnce(() => new Promise(r => { done = r; })); view.tab = 'Task'; const pending = view.render(); await flush(); view.tab = 'Calendar'; await view.render(); done([]); await pending; expect(view.tab).toBe('Calendar');

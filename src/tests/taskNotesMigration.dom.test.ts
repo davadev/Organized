@@ -50,7 +50,7 @@ describe("migrating task notes to the new layout", () => {
     h.layout[0](); await flush(); await vi.advanceTimersByTimeAsync(0); await flush();
     expect(plugin.settings.taskNotesMigrated).toBe(true); expect(h.texts.get(a.path)!.endsWith(`\n\n${NEW}`)).toBe(true);
     const files = backupFiles(h); expect(files).toHaveLength(1); expect(JSON.parse(h.texts.get(files[0])!).files).toEqual([{ path: a.path, before: old }]);
-    const notice = Notice.instances.find(n => n.message instanceof DocumentFragment && n.message.textContent!.includes("Task notes updated"))!; const text = (notice.message as DocumentFragment).textContent!;
+    const notice = Notice.instances.find(n => n.text.includes("Task notes updated"))!; const text = (notice.message as DocumentFragment).textContent!;
     expect(text).toContain("1 task note now keep the description"); expect(text).toContain("note-backups");
     (notice.message as DocumentFragment).querySelector("button")!.click(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush(); expect(h.texts.get(a.path)).toBe(old);
     Notice.instances.length = 0; await plugin.migrateTaskNotes(); expect(Notice.instances).toHaveLength(0); expect(h.texts.get(a.path)).toBe(old); expect(backupFiles(h)).toHaveLength(1);
@@ -61,8 +61,8 @@ describe("migrating task notes to the new layout", () => {
     const a = await note(h, "Old", OLD); const old = h.texts.get(a.path)!; plugin.settings.taskNotesMigrated = false;
     plugin.safety.writable = false; await plugin.migrateTaskNotes(); expect(h.texts.get(a.path)).toBe(old); expect(plugin.settings.taskNotesMigrated).toBe(false); plugin.safety.writable = true;
     const failing = vi.spyOn(plugin.safety, "writeBackup").mockRejectedValueOnce(new Error("no space")); await plugin.migrateTaskNotes();
-    expect(Notice.instances.at(-1)?.message).toContain("nothing was changed"); expect(Notice.instances.at(-1)?.message).toContain("no space"); expect(plugin.settings.taskNotesMigrated).toBe(false); expect(h.texts.get(a.path)).toBe(old);
-    failing.mockRejectedValueOnce("plain failure"); await plugin.migrateTaskNotes(); expect(Notice.instances.at(-1)?.message).toContain("plain failure"); failing.mockRestore();
+    expect(Notice.instances.at(-1)?.text).toContain("Nothing was changed"); expect(Notice.instances.at(-1)?.text).toContain("no space"); expect(plugin.settings.taskNotesMigrated).toBe(false); expect(h.texts.get(a.path)).toBe(old);
+    failing.mockRejectedValueOnce("plain failure"); await plugin.migrateTaskNotes(); expect(Notice.instances.at(-1)?.text).toContain("plain failure"); failing.mockRestore();
     const racing = vi.spyOn(plugin.safety, "writeBackup").mockImplementationOnce(async () => { h.texts.set(a.path, `${h.texts.get(a.path)}edit\n`); return "x.json"; });
     await plugin.migrateTaskNotes(); const last = Notice.instances.at(-1)!; expect((last.message as DocumentFragment).textContent).toContain("1 could not be updated and will be retried"); expect(plugin.settings.taskNotesMigrated).toBe(false); racing.mockRestore();
     await plugin.migrateTaskNotes(); expect(plugin.settings.taskNotesMigrated).toBe(true); expect(h.texts.get(a.path)).toContain("Remember the budget.");

@@ -15,7 +15,7 @@ async function loaded(legacy = true) {
   const plugin = new Organized(h.app, { id: "organized", name: "Organized", author: "davadev", version: "0.0.0", minAppVersion: "1.7.2", description: "", isDesktopOnly: false });
   await plugin.onload(); return { h, plugin };
 }
-const messageOf = (n: { message: unknown }) => n.message instanceof DocumentFragment ? n.message.textContent! : String(n.message);
+const messageOf = (n: Notice) => n.text;
 
 describe("naming existing task notes after their titles", () => {
   it("renames id-named notes oldest first with counters, unique across the vault, and leaves everything else alone", async () => {
@@ -45,7 +45,7 @@ describe("naming existing task notes after their titles", () => {
   it("shows progress for a big vault", async () => {
     const h = harness(true); for (let i = 0; i < 55; i++) await h.repo.create(`Task ${i}`); Notice.instances.length = 0;
     const result = await h.service.migrateTaskNames(backupOk()); expect(result.renames).toHaveLength(55);
-    const progress = Notice.instances.find(n => String(n.message).startsWith("Naming task notes")); expect(progress).toBeTruthy(); expect(String(progress!.message)).toContain("50 of 55");
+    const progress = Notice.instances.find(n => n.text.startsWith("Naming task notes")); expect(progress).toBeTruthy(); expect(progress!.text).toContain("50 of 55");
   });
 });
 
@@ -65,8 +65,8 @@ describe("the one-time migration at startup and the command", () => {
     await plugin.migrateTaskNoteNames(); expect(plugin.settings.taskNoteNamesMigrated).toBe(true); expect(Notice.instances).toHaveLength(0);
     const a = await h.repo.create("Later"); plugin.settings.taskNoteNamesMigrated = false; plugin.safety.writable = false; await plugin.migrateTaskNoteNames(); expect(plugin.repo.taskFile(a.id)!.path).toBe(`Tasks/${a.id}.md`); expect(plugin.settings.taskNoteNamesMigrated).toBe(false); plugin.safety.writable = true;
     const failing = vi.spyOn(plugin.safety, "writeBackup").mockRejectedValueOnce(new Error("no space")); await plugin.migrateTaskNoteNames();
-    expect(String(Notice.instances.at(-1)?.message)).toContain("nothing was changed"); expect(String(Notice.instances.at(-1)?.message)).toContain("no space"); expect(plugin.settings.taskNoteNamesMigrated).toBe(false);
-    failing.mockRejectedValueOnce("plain failure"); await plugin.migrateTaskNoteNames(); expect(String(Notice.instances.at(-1)?.message)).toContain("plain failure"); failing.mockRestore();
+    expect(String(Notice.instances.at(-1)?.text)).toContain("Nothing was changed"); expect(String(Notice.instances.at(-1)?.text)).toContain("no space"); expect(plugin.settings.taskNoteNamesMigrated).toBe(false);
+    failing.mockRejectedValueOnce("plain failure"); await plugin.migrateTaskNoteNames(); expect(String(Notice.instances.at(-1)?.text)).toContain("plain failure"); failing.mockRestore();
     await plugin.migrateTaskNoteNames(); expect(plugin.settings.taskNoteNamesMigrated).toBe(true); expect(plugin.repo.taskFile(a.id)!.path).toBe("Tasks/Later.md");
   });
   it("names the notes that could not be renamed, and the command tries again", async () => {
@@ -76,6 +76,6 @@ describe("the one-time migration at startup and the command", () => {
     expect(plugin.settings.taskNoteNamesMigrated).toBe(true); expect(plugin.repo.taskFile(a.id)!.path).toBe(`Tasks/${a.id}.md`);
     const command = (plugin as any).commands.find((c: any) => c.id === "rename-task-notes"); command.callback(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush();
     expect(plugin.repo.taskFile(a.id)!.path).toBe("Tasks/Stubborn.md"); expect(plugin.repo.taskFile(b.id)!.path).toBe("Tasks/Fine.md");
-    Notice.instances.length = 0; command.callback(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush(); expect(String(Notice.instances.at(-1)?.message)).toBe("Every task note already carries its title.");
+    Notice.instances.length = 0; command.callback(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush(); expect(String(Notice.instances.at(-1)?.text)).toBe("Nothing to rename: Every task note already carries its title.");
   });
 });

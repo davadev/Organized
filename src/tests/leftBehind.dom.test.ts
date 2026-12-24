@@ -72,10 +72,10 @@ describe('carrying left-behind tasks to today', () => {
 
 describe('the command', () => {
   async function plugin() { const h = harness(); const owner = new Organized(h.app as any, { id: 'organized', name: 'Organized', version: '0.0.0' } as any); await owner.onload(); await flush(); return { h, owner, run: () => (owner as any).commands.find((c: any) => c.id === 'carry-left-behind').callback() }; }
-  const messages = () => Notice.instances.map(n => typeof n.message === 'string' ? n.message : '');
+  const messages = () => Notice.instances.map(n => n.text);
   it('says when nothing was left behind, what it could not move, and refuses on a device that does not write daily notes', async () => {
     const { h, owner, run } = await plugin(); run(); await flush(); expect(messages().at(-1)).toContain('No unfinished task was left behind');
-    await h.add(note(ago(2)), line(' ', 'Gone task', 'zzzzzzzz')); run(); await vi.waitFor(() => expect(messages().some(m => m.includes('Nothing was moved. Not moved: Gone task'))).toBe(true));
+    await h.add(note(ago(2)), line(' ', 'Gone task', 'zzzzzzzz')); run(); await vi.waitFor(() => expect(messages().some(m => m.includes('Nothing was moved: Not moved: Gone task'))).toBe(true));
     owner.role = 'secondary'; Notice.instances.length = 0; run(); await flush(); expect(messages().at(-1)).toContain('main device');
   });
   it('moves tasks and shows the summary with Undo', async () => {

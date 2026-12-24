@@ -14,7 +14,7 @@ describe('settings completeness and validation', () => {
     expect(Setting.instances.filter(s => s.controls.length)).toHaveLength(21 + DISPLAY_PROPERTIES.length - 1);
     const controls = (name: string) => Setting.instances.find(s => s.nameText === name)!.controls[0];
     const type = (control: any, value: string) => { control.inputEl.value = value; control.inputEl.dispatchEvent(new Event('input')); };
-    type(controls('Task folder'), 'Work'); expect(owner.settings.taskFolder).toBe('Work'); type(controls('Task folder'), '.tasks'); expect(owner.settings.taskFolder).toBe('Work'); expect(Notice.instances.at(-1)?.message).toContain('visible');
+    type(controls('Task folder'), 'Work'); expect(owner.settings.taskFolder).toBe('Work'); type(controls('Task folder'), '.tasks'); expect(owner.settings.taskFolder).toBe('Work'); expect(Notice.instances.at(-1)?.text).toContain('visible');
     type(controls('Daily-note folder'), 'Notes'); expect(owner.settings.dailyFolder).toBe('Notes'); type(controls('Daily-note folder'), '../outside'); expect(owner.settings.dailyFolder).toBe('Notes');
     type(controls('Daily-note template'), 'Templates/Daily.md'); expect(owner.settings.dailyTemplate).toBe('Templates/Daily.md'); type(controls('Daily-note template'), 'Template'); expect(owner.settings.dailyTemplate).toBe('Templates/Daily.md'); type(controls('Daily-note template'), ''); expect(owner.settings.dailyTemplate).toBe('');
     type(controls('Filename format'), 'YYYY/MM/DD'); expect(owner.settings.dailyFormat).toBe('YYYY/MM/DD'); type(controls('Filename format'), 'invalid'); expect(owner.settings.dailyFormat).toBe('YYYY/MM/DD');

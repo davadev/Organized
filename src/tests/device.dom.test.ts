@@ -43,7 +43,7 @@ describe('device role', () => {
   });
   it('a mirror device refuses every change with one notice, and says it only once in a short while', async () => {
     const { plugin } = await loaded('mirror'); const task = await plugin.repo.create('Look'); const title = vi.spyOn(plugin.service, 'title').mockResolvedValue();
-    await plugin.run(() => plugin.service.title(task.id, 'Changed')); expect(title).not.toHaveBeenCalled(); expect(Notice.instances.map(n => n.message)).toEqual([`Organized: ${MIRROR_MESSAGE}`]);
+    await plugin.run(() => plugin.service.title(task.id, 'Changed')); expect(title).not.toHaveBeenCalled(); expect(Notice.instances.map(n => n.text)).toEqual([`Organized could not do this: ${MIRROR_MESSAGE}`]);
     await plugin.run(() => plugin.service.title(task.id, 'Again')); expect(Notice.instances).toHaveLength(1);
     vi.useFakeTimers(); vi.setSystemTime(Date.now() + 6000); await plugin.run(() => plugin.service.title(task.id, 'Later')); vi.useRealTimers(); expect(Notice.instances).toHaveLength(2);
     await expect(plugin.trigger({ file: { path: 'Daily/x.md' } as any, line: { id: 'abcd1234', marker: 'x' } as any })).rejects.toThrow('mirror');
@@ -56,7 +56,7 @@ describe('device role', () => {
   });
   it('a mirror shows the days that have a note and does not create the one for a day that has none', async () => {
     const { h, plugin } = await loaded('mirror'); const leaf: any = { app: h.app }; const view = new OrganizedInspectorView(leaf, plugin); leaf.view = view; document.body.appendChild(view.contentEl);
-    const date = tomorrow(); const path = plugin.service.daily.path(date); await view.selectDay(date); expect(h.files.has(path)).toBe(false); expect(Notice.instances.at(-1)!.message).toContain('mirror');
+    const date = tomorrow(); const path = plugin.service.daily.path(date); await view.selectDay(date); expect(h.files.has(path)).toBe(false); expect(Notice.instances.at(-1)!.text).toContain('mirror');
     await h.add(path, '- [ ] Existing'); const reconcile = vi.spyOn(plugin.service, 'reconcile').mockResolvedValue(); await view.selectDay(date); expect(reconcile).not.toHaveBeenCalled();
     const main = await loaded(); const mainView = new OrganizedInspectorView({ app: main.h.app } as any, main.plugin); const mainReconcile = vi.spyOn(main.plugin.service, 'reconcile').mockResolvedValue(); await mainView.selectDay(tomorrow()); expect(main.h.files.has(main.plugin.service.daily.path(tomorrow()))).toBe(true); expect(mainReconcile).toHaveBeenCalled();
   });

@@ -78,7 +78,7 @@ describe('planning time for a blocked task', () => {
     const h = harness(); const file: any = await h.add(`Daily/${today()}.md`, '');
     for (const [name, plan] of [['add', (id: string) => h.service.addPlanned(id, block())], ['change', async (id: string) => { await h.service.addPlanned(id, block()); await h.service.block(id, SETUP); await h.service.changePlanned(id, block(), { start: block().start, end: new Date(Date.parse(block().end) + 3600000).toISOString() }); }], ['dialog', (id: string) => h.service.saveSchedule(id, [{ date: later(1), blocks: [block()] }])]] as const) {
       const task = await h.repo.create(name); await h.service.block(task.id, SETUP); Notice.instances.length = 0; await plan(task.id);
-      expect(await h.repo.read(task.id), name).toMatchObject({ status: 'open', blocked_next: null, blocked_interval_days: 3 }); expect(Notice.instances.some(n => typeof n.message === 'string' && n.message.includes('no longer blocked')), name).toBe(true);
+      expect(await h.repo.read(task.id), name).toMatchObject({ status: 'open', blocked_next: null, blocked_interval_days: 3 }); expect(Notice.instances.some(n => n.text.includes('No longer blocked')), name).toBe(true);
     }
     expect(file).toBeTruthy();
   });
@@ -86,7 +86,7 @@ describe('planning time for a blocked task', () => {
     const h = harness(); const task = await h.repo.create('Parked'); await h.service.block(task.id, SETUP); Notice.instances.length = 0;
     await h.service.saveSchedule(task.id, [{ date: later(1), blocks: [] }]); expect((await h.repo.read(task.id)).status).toBe('blocked');
     await h.service.changePlanned(task.id, block(), null).catch(() => undefined); expect((await h.repo.read(task.id)).status).toBe('blocked');
-    const open = await h.repo.create('Open'); await h.service.addPlanned(open.id, block()); expect(Notice.instances.some(n => typeof n.message === 'string' && n.message.includes('no longer blocked'))).toBe(false);
+    const open = await h.repo.create('Open'); await h.service.addPlanned(open.id, block()); expect(Notice.instances.some(n => n.text.includes('No longer blocked'))).toBe(false);
   });
   it('leaves a blocked task blocked when planning is rejected before a block is saved', async () => {
     const h = harness(); const task = await h.repo.create('Waiting'); await h.service.block(task.id, { ...SETUP, days: 1 });
@@ -302,8 +302,8 @@ describe('typing B and the panel', () => {
   it('says a recurring task cannot be blocked and gives its marker back', async () => {
     const { h, owner } = await plugin(); const task = await owner.repo.create('Habit'); await owner.repo.update(task.id, t => ({ ...t, recurring: true })); const file: any = await h.add('Note.md', `- [B] Habit <!--organized:${task.id}-->`);
     const clean = vi.spyOn(owner.service, 'clean').mockResolvedValue(); const before = Modal.instances.length;
-    await owner.trigger({ file, line: parseTasks(h.texts.get(file.path)!)[0] }); await flush(); expect(Modal.instances.length).toBe(before); expect(Notice.instances.at(-1)?.message).toContain('cannot be blocked'); expect(clean).toHaveBeenCalledWith(expect.anything(), ' ');
-    owner.pickBlocked(await owner.repo.read(task.id)); expect(Notice.instances.at(-1)?.message).toContain('cannot be blocked');
+    await owner.trigger({ file, line: parseTasks(h.texts.get(file.path)!)[0] }); await flush(); expect(Modal.instances.length).toBe(before); expect(Notice.instances.at(-1)?.text).toContain('Cannot be blocked'); expect(clean).toHaveBeenCalledWith(expect.anything(), ' ');
+    owner.pickBlocked(await owner.repo.read(task.id)); expect(Notice.instances.at(-1)?.text).toContain('Cannot be blocked');
   });
   it('keeps a running timer going when its marker is retyped B, and stops it only when blocking is saved', async () => {
     const { h, owner } = await plugin(); const task = await owner.repo.create('Run'); await owner.service.status(task.id, 'in_progress');

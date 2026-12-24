@@ -29,9 +29,9 @@ describe("native task, date, source and project modals", () => {
     // A recurring task keeps status open; while its timer runs it is in progress.
     const timed = createDiv(); picker.renderSuggestion({ ...task, recurring: true, time_tracking_started_at: '2026-01-01T09:00:00.000Z' }, timed); expect(timed.textContent).toContain('in progress · none'); const idle = createDiv(); picker.renderSuggestion({ ...task, recurring: true }, idle); expect(idle.textContent).toContain('open · none');
     picker.onChooseSuggestion(task); await flush(); expect(choose).toHaveBeenCalledWith(task);
-    choose.mockRejectedValueOnce(Error('write failed')); picker.onChooseSuggestion('new'); await flush(); expect(Notice.instances.at(-1)?.message).toContain('write failed');
+    choose.mockRejectedValueOnce(Error('write failed')); picker.onChooseSuggestion('new'); await flush(); expect(Notice.instances.at(-1)?.text).toContain('write failed');
     const priority = new PriorityPicker(h.app, choose as any); expect(priority.getSuggestions('h')).toEqual(['high']); expect(priority.getSuggestions('')).toHaveLength(4); priority.renderSuggestion('none', host); expect(host.textContent).toBe('None'); priority.onChooseSuggestion('low'); await flush(); expect(choose).toHaveBeenCalledWith('low');
-    choose.mockRejectedValueOnce(Error('priority failure')); priority.onChooseSuggestion('none'); await flush(); expect(Notice.instances.at(-1)?.message).toContain('priority failure');
+    choose.mockRejectedValueOnce(Error('priority failure')); priority.onChooseSuggestion('none'); await flush(); expect(Notice.instances.at(-1)?.text).toContain('priority failure');
   });
   it("offers keep-as-todo only when the automatic trigger enables it", async () => {
     const h = harness(); const task = newTask('A task', 'task1234'); const choose = vi.fn(async () => undefined);
@@ -78,7 +78,7 @@ describe("native task, date, source and project modals", () => {
     input.value = 'bad?'; input.dispatchEvent(new Event('input')); expect(modal.contentEl.querySelectorAll('input[type=checkbox]')).toHaveLength(0);
     modal.contentEl.querySelector('button')!.click(); await flush(); expect(save).toHaveBeenCalledWith(['Selected.md', 'New.md']); expect(h.files.size).toBe(0);
     const filed = new ProjectPicker(h.app, [], [], save, 'Tasks/Projects'); filed.open(); const filedInput = filed.contentEl.querySelector('input[type=search]') as HTMLInputElement; filedInput.value = 'Plan.md'; filedInput.dispatchEvent(new Event('input')); expect(filed.contentEl.textContent).toContain('Plan (create)'); filed.close();
-    const failed = new ProjectPicker(h.app, [], [], async () => { throw Error('project failure'); }); failed.open(); failed.contentEl.querySelector('button')!.click(); await flush(); expect(Notice.instances.at(-1)?.message).toContain('project failure');
+    const failed = new ProjectPicker(h.app, [], [], async () => { throw Error('project failure'); }); failed.open(); failed.contentEl.querySelector('button')!.click(); await flush(); expect(Notice.instances.at(-1)?.text).toContain('project failure');
   });
   it("is driven from the keyboard: arrows move through the list, Enter ticks, Enter in the search picks the best match, Mod+Enter saves", async () => {
     const h = harness(); const save = vi.fn(async () => undefined); const modal = new ProjectPicker(h.app, ['Alpha.md', 'Beta.md', 'Gamma.md'], [], save); modal.open();
@@ -142,7 +142,7 @@ describe("native task, date, source and project modals", () => {
     const third = new SessionModal(h.app, { heading: "Edit", taskTitle: "Plan", start: at(9), end: at(10), kind: "worked", save, remove, openTask: open }, () => now); third.open();
     Array.from(third.contentEl.querySelectorAll("button")).find(b => b.textContent === "Delete")!.click(); await flush(); expect(remove).toHaveBeenCalledOnce();
     const fresh = new SessionModal(h.app, { heading: "Add time worked", taskTitle: "New", start: at(9), end: at(10), kind: "worked", save }); fresh.open(); expect(fresh.contentEl.querySelectorAll("button")).toHaveLength(1); fresh.close(); expect(fresh.contentEl.childElementCount).toBe(0);
-    const failing = new SessionModal(h.app, { heading: "Add", taskTitle: "x", start: at(9), end: at(10), kind: "worked", save: async () => { throw Error("save failed"); } }, () => now); failing.open(); failing.contentEl.querySelector("button")!.click(); await flush(); expect(Notice.instances.at(-1)?.message).toContain("save failed");
+    const failing = new SessionModal(h.app, { heading: "Add", taskTitle: "x", start: at(9), end: at(10), kind: "worked", save: async () => { throw Error("save failed"); } }, () => now); failing.open(); failing.contentEl.querySelector("button")!.click(); await flush(); expect(Notice.instances.at(-1)?.text).toContain("save failed");
     const picker = new TaskPicker(h.app, [newTask("Alpha task", "alpha12345")], async () => undefined, "", false, false); expect(picker.getSuggestions("Alpha").length).toBe(1); expect(picker.getSuggestions("nothing like it")).toEqual([]); expect(new TaskPicker(h.app, [], async () => undefined).getSuggestions("brand new")).toEqual(["brand new"]);
   });
   it("tells the user when tracked time keeps the task note", () => {
@@ -160,7 +160,7 @@ describe("native task, date, source and project modals", () => {
     folder.value = "Notes"; folder.dispatchEvent(new Event("input")); tags.value = "idea, #project/a idea"; template.value = "Templates/A.md"; clash.value = "existing"; create().click(); await flush(); expect(convert).toHaveBeenCalledWith({ folder: "Notes", tags: ["idea", "project/a"], template: "Templates/A.md", clash: "existing" });
     const second = new NoteConversionModal(h.app, { title: "Plan", folders: [], folder: "", templates: [], exists: () => false, convert }); second.open(); const clashOn = second.contentEl.querySelectorAll<HTMLSelectElement>('select')[1]; clashOn.value = "existing"; expect(second.contentEl.querySelector('.organized-session-note')!.textContent).toBe("Creates “Plan.md”.");
     Array.from(second.contentEl.querySelectorAll("button")).find(b => b.textContent === "Create note")!.click(); await flush(); expect(convert).toHaveBeenLastCalledWith({ folder: "", tags: [], template: null, clash: "new" });
-    const third = new NoteConversionModal(h.app, { title: "Plan", folders: [], folder: "", templates: [], exists: () => false, convert: async () => { throw Error("convert failed"); } }); third.open(); Array.from(third.contentEl.querySelectorAll("button")).find(b => b.textContent === "Create note")!.click(); await flush(); expect(Notice.instances.at(-1)?.message).toContain("convert failed");
+    const third = new NoteConversionModal(h.app, { title: "Plan", folders: [], folder: "", templates: [], exists: () => false, convert: async () => { throw Error("convert failed"); } }); third.open(); Array.from(third.contentEl.querySelectorAll("button")).find(b => b.textContent === "Create note")!.click(); await flush(); expect(Notice.instances.at(-1)?.text).toContain("convert failed");
     const fourth = new NoteConversionModal(h.app, { title: "Plan", folders: [], folder: "", templates: [], exists: () => false, convert }); fourth.open(); Array.from(fourth.contentEl.querySelectorAll("button")).find(b => b.textContent === "Cancel")!.click(); expect(fourth.contentEl.childElementCount).toBe(0);
   });
 });
@@ -236,7 +236,7 @@ describe("Retire window", () => {
     [...cancelled.contentEl.querySelectorAll("button")].find(b => b.textContent === "Cancel")!.click(); expect(cancelled.contentEl.children).toHaveLength(0);
     const broken = new RetireModal(h.app, base, async () => { throw new Error("vault unreadable"); }, async () => undefined); broken.open(); await flush(); expect(status(broken)).toBe("Could not read your notes: vault unreadable"); expect(go(broken).disabled).toBe(true);
     const text = new RetireModal(h.app, base, async () => { throw "odd"; }, async () => undefined); text.open(); await flush(); expect(status(text)).toBe("Could not read your notes: odd");
-    const failing = new RetireModal(h.app, base, async () => scan(1), async () => { throw new Error("write failed"); }); failing.open(); await flush(); go(failing).click(); await flush(); expect(Notice.instances.at(-1)?.message).toContain("write failed");
+    const failing = new RetireModal(h.app, base, async () => scan(1), async () => { throw new Error("write failed"); }); failing.open(); await flush(); go(failing).click(); await flush(); expect(Notice.instances.at(-1)?.text).toContain("write failed");
   });
   it('asks for a time budget in hours and minutes, validates it and can remove it', async () => {
     const h = harness(); const save = vi.fn().mockResolvedValue(undefined);

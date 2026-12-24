@@ -140,7 +140,7 @@ describe('hunt: times and days', () => {
     await service.saveSchedule(task.id, [{ date: day(5), blocks: [block(5, 9, 10)] }]);
     await service.changePlanned(task.id, block(5, 9, 10), block(6, 9, 10));
     expect((await repo.read(task.id)).scheduled_dates).toEqual([day(5), day(6)]); expect(texts.get(note(6))).toContain(`Move · 09:00–10:00 <!--organized:${task.id}-->`);
-    expect(texts.get(note(5))).toContain(`- [ ] Move <!--organized:${task.id}-->`); expect(Notice.instances.at(-1)!.message).toBeInstanceOf(DocumentFragment);
+    expect(texts.get(note(5))).toContain(`- [ ] Move <!--organized:${task.id}-->`); expect(Notice.instances.at(-1)!.text).toContain('Scheduled: “Move”');
     // One Undo takes back the move and the day it scheduled.
     await service.undo(); expect((await repo.read(task.id)).planned_sessions).toEqual([block(5, 9, 10)]); expect((await repo.read(task.id)).scheduled_dates).toEqual([day(5)]); expect(texts.get(note(6))).toBe('');
     // A block moved within its days, or to today, schedules nothing more.

@@ -68,7 +68,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
   });
   it('connects safety notices, section prompts, reading processors and CM refresh to the registered host', async () => {
     const { h, plugin, stub } = await loaded();
-    plugin.safety.notify('Backup available'); expect(Notice.instances.at(-1)?.message).toBe('Backup available');
+    plugin.safety.notify('Backup available', 'Restart to apply it.'); expect(Notice.instances.at(-1)?.text).toBe('Backup available: Restart to apply it.');
     const result = plugin.service.confirm('Recreate missing section?'); (Modal.instances.at(-1) as ConfirmModal).done(false); expect(await result).toBe(false);
     await stub.processors[0](createDiv(), { getSectionInfo: () => null }); expect(h.raw.vault.process).not.toHaveBeenCalled();
     const file: any = await h.add('Note.md', '- [ ] ordinary'); const editor: any = h.setActive(file); editor.cm = { dispatch: vi.fn() }; plugin.refresh(); expect(editor.cm.dispatch).toHaveBeenCalledWith(expect.objectContaining({ effects: expect.anything() }));
@@ -100,7 +100,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
     h.events.create[0]({ path: 'Folder' }); h.events.modify[0]({ path: 'Folder' }); h.events.rename[0]({ path: 'Folder' }, 'OldFolder');
     h.events['editor-change'][0](); h.events['active-leaf-change'][0](); await flush(); expect(created).toHaveBeenCalledWith(file); expect(index).toHaveBeenCalledWith(file); expect(reconcile).toHaveBeenCalledWith(file); await vi.advanceTimersByTimeAsync(400); expect(refresh).toHaveBeenCalled();
     const open = vi.spyOn(plugin, 'openInspector').mockResolvedValue(); stub.ribbon[0].cb(); stub.commands[0].callback(); await flush(); expect(open).toHaveBeenCalledTimes(2);
-    open.mockRejectedValueOnce(Error('open failed')); stub.ribbon[0].cb(); await flush(); expect(Notice.instances.at(-1)?.message).toContain('open failed');
+    open.mockRejectedValueOnce(Error('open failed')); stub.ribbon[0].cb(); await flush(); expect(Notice.instances.at(-1)?.text).toContain('open failed');
     const pick = vi.spyOn(plugin, 'pickTask').mockResolvedValue(); stub.commands[1].editorCallback({}, { file }); stub.commands[2].editorCallback({}, { file }); stub.commands[1].editorCallback({}, {}); stub.commands[2].editorCallback({}, {}); await flush(); expect(pick).toHaveBeenCalledTimes(2);
     const convert = vi.spyOn(plugin, 'convertTodos').mockResolvedValue(); stub.commands.find((c: any) => c.id === 'convert-todos').editorCallback({}, { file }); stub.commands.find((c: any) => c.id === 'convert-todos').editorCallback({}, {}); await flush(); expect(convert).toHaveBeenCalledExactlyOnceWith(file);
     const unlink = vi.spyOn(plugin.service, 'unlinkTasks').mockResolvedValue(); stub.commands.find((c: any) => c.id === 'unlink-note-tasks').editorCallback({}, { file }); stub.commands.find((c: any) => c.id === 'unlink-note-tasks').editorCallback({}, {}); await flush();
@@ -114,15 +114,15 @@ describe('plugin lifecycle and user-only editor actions', () => {
   });
   it('survives bad crash state, pauses repeated-crash launch and reports load failures', async () => {
     const h = harness(); h.texts.set('.obsidian/plugins/organized/crash-state.json', '{"counter":5,"autoDisabled":false}');
-    const plugin = new Organized(h.app, { id: 'organized', dir: '.obsidian/plugins/organized', version: '0.0.0' } as any); await plugin.onload(); expect((plugin as any).commands).toHaveLength(0); expect(Notice.instances.at(-1)?.message).toContain('repeated');
-    const failing = new Organized(h.app, { id: 'organized', version: '0.0.0' } as any); vi.spyOn(failing, 'loadData').mockRejectedValue(Error('load failed')); await expect(failing.onload()).rejects.toThrow('load failed'); expect(Notice.instances.at(-1)?.message).toContain('load failed');
+    const plugin = new Organized(h.app, { id: 'organized', dir: '.obsidian/plugins/organized', version: '0.0.0' } as any); await plugin.onload(); expect((plugin as any).commands).toHaveLength(0); expect(Notice.instances.at(-1)?.text).toContain('repeated');
+    const failing = new Organized(h.app, { id: 'organized', version: '0.0.0' } as any); vi.spyOn(failing, 'loadData').mockRejectedValue(Error('load failed')); await expect(failing.onload()).rejects.toThrow('load failed'); expect(Notice.instances.at(-1)?.text).toContain('load failed');
   });
   it('validates persisted settings without saving on load, keeps unknown fields when explicitly changed', async () => {
     const { h, plugin, stub } = await loaded(); stub.data = { settings: { taskFolder: '../bad', autoForward: false, unknownPreference: 'preserve' }, unknownFutureField: 'preserve' };
     await plugin.onload(); expect(plugin.settings.taskFolder).toBe('Tasks'); expect(plugin.settings.autoForward).toBe(false); expect(stub.data.unknownFutureField).toBe('preserve');
     plugin.saveSettings(); await flush(); expect(stub.data.unknownFutureField).toBe('preserve'); expect(stub.data.settings.unknownPreference).toBe('preserve'); expect(stub.data.schemaVersion).toBe(1);
-    plugin.safety.writable = false; const action = vi.fn(async () => undefined); await plugin.run(action); expect(action).not.toHaveBeenCalled(); expect(() => plugin.assertWritable()).toThrow('paused'); plugin.saveSettings(); await flush(); expect(Notice.instances.at(-1)?.message).toContain('paused');
-    plugin.safety.writable = true; await plugin.run(async () => { throw Error('action failed'); }); expect(Notice.instances.at(-1)?.message).toContain('action failed'); await plugin.run(action); expect(action).toHaveBeenCalledOnce();
+    plugin.safety.writable = false; const action = vi.fn(async () => undefined); await plugin.run(action); expect(action).not.toHaveBeenCalled(); expect(() => plugin.assertWritable()).toThrow('paused'); plugin.saveSettings(); await flush(); expect(Notice.instances.at(-1)?.text).toContain('paused');
+    plugin.safety.writable = true; await plugin.run(async () => { throw Error('action failed'); }); expect(Notice.instances.at(-1)?.text).toContain('action failed'); await plugin.run(action); expect(action).toHaveBeenCalledOnce();
   });
   it('opens a fresh view factory, reuses a leaf and tolerates deferred non-custom views', async () => {
     const { h, plugin } = await loaded(); await expect(plugin.openInspector()).rejects.toThrow('Cannot open');
@@ -153,7 +153,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
     h.raw.fileManager.trashFile.mockImplementationOnce(async (file: any) => { await trash(file); h.events.delete[0](file); });
     const refresh = vi.spyOn(plugin, 'refresh'); await plugin.deleteTask(task.id); await flush();
     expect(plugin.selectedTaskId).toBeNull(); expect(plugin.context).toBeNull(); expect(view.tab).toBe('Projects'); expect(view.module).toBe(''); expect(refresh).toHaveBeenCalled();
-    expect(Notice.instances.map(note => String(note.message)).join(' ')).not.toContain('Missing task');
+    expect(Notice.instances.map(note => note.text).join(' ')).not.toContain('Missing task');
     const keep = await plugin.repo.create('Keep'); const other = await plugin.repo.create('Other'); plugin.selectedTaskId = keep.id;
     plugin.context = { file: { path: 'Note.md' } as any, line: parseTasks(`- [ ] Keep <!--organized:${keep.id}-->`)[0] };
     await plugin.deleteTask(other.id); expect(plugin.selectedTaskId).toBe(keep.id); expect(plugin.context?.line.id).toBe(keep.id);
@@ -266,7 +266,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
     const marker = h.setActive(file, 'intro\n  - [ ] Plain todo\n- [/] Linked'); marker.setCursor({ line: 1, ch: 3 }); plugin.editMarker(marker as any);
     expect(marker.listSelections()).toEqual([{ anchor: { line: 1, ch: 5 }, head: { line: 1, ch: 6 } }]);
     marker.setCursor({ line: 2, ch: 0 }); plugin.editMarker(marker as any); expect(marker.listSelections()[0].anchor).toEqual({ line: 2, ch: 3 });
-    Notice.instances.length = 0; marker.setCursor({ line: 0, ch: 0 }); plugin.editMarker(marker as any); expect(Notice.instances.at(-1)!.message).toContain('todo line'); expect(marker.listSelections()[0].anchor).toEqual({ line: 0, ch: 0 });
+    Notice.instances.length = 0; marker.setCursor({ line: 0, ch: 0 }); plugin.editMarker(marker as any); expect(Notice.instances.at(-1)!.text).toContain('todo line'); expect(marker.listSelections()[0].anchor).toEqual({ line: 0, ch: 0 });
     // Subtasks at any depth, indented with spaces or tabs: the line is read inside its note, not on its own (alone it looks like a code block).
     const nested = h.setActive(file, '- [ ] Parent\n    - [/] Child\n        - [ ] Grandchild\n\t- [x] Tab child\n\t\t- [ ] Tab grandchild\n- [ ] Sibling');
     for (const [row, prefix] of [[1, 7], [2, 11], [3, 4], [4, 5]] as const) { nested.setCursor({ line: row, ch: 0 }); plugin.editMarker(nested as any); expect(nested.listSelections()[0], String(row)).toEqual({ anchor: { line: row, ch: prefix }, head: { line: row, ch: prefix + 1 } }); }
@@ -300,7 +300,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
     editor.setValue('prose'); plugin.onEditorUpdate(update(next, editor.getValue())); await flush(); expect(status).not.toHaveBeenCalled(); // a timer that is not running has nothing to stop
     await plugin.repo.update(task.id, t => ({ ...t, status: 'in_progress', time_tracking_started_at: new Date().toISOString() }));
     plugin.onEditorUpdate(update(next, editor.getValue(), null)); await flush(); expect(status).not.toHaveBeenCalled(); // not the person's own edit (a reload or another plugin)
-    plugin.onEditorUpdate(update(next, editor.getValue())); await flush(); expect(confirm).not.toHaveBeenCalled(); expect(status).toHaveBeenCalledWith(task.id, 'open'); expect(Notice.instances.at(-1)?.message).toContain('Timer stopped for');
+    plugin.onEditorUpdate(update(next, editor.getValue())); await flush(); expect(confirm).not.toHaveBeenCalled(); expect(status).toHaveBeenCalledWith(task.id, 'open'); expect(Notice.instances.at(-1)?.text).toContain('Timer stopped: “Managed”');
     status.mockClear();
     confirm.mockResolvedValue(false); plugin.onEditorUpdate(update(next, editor.getValue())); await flush(); expect(status).toHaveBeenCalledOnce();
   });
@@ -310,7 +310,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
     plugin.onEditorUpdate(update('- [', '- [ ] ')); plugin.onEditorUpdate(update('- [', '- [ ] ')); await flush(); expect(picker).toHaveBeenCalledOnce();
     plugin.onEditorUpdate(update('- [', '- [ ] ')); await flush(); expect(picker).toHaveBeenCalledOnce(); (plugin as any).pickerOpen = false;
     const trigger = vi.spyOn(plugin, 'trigger').mockResolvedValue(); editor.setValue('- [/] Existing <!--organized:task1234-->'); plugin.onEditorUpdate(update('', editor.getValue())); await flush(); expect(trigger).toHaveBeenCalledOnce();
-    const confirm = vi.spyOn(plugin, 'confirm').mockResolvedValue(false); const status = vi.spyOn(plugin.service, 'status').mockResolvedValue(); const old = editor.getValue(); editor.setValue('ordinary prose'); plugin.onEditorUpdate(update(old, editor.getValue())); await flush(); expect(confirm).not.toHaveBeenCalled(); expect(status).not.toHaveBeenCalled(); expect(Notice.instances.at(-1)?.message ?? '').not.toContain('Organized:'); // the task note is gone: nothing to stop, no error
+    const confirm = vi.spyOn(plugin, 'confirm').mockResolvedValue(false); const status = vi.spyOn(plugin.service, 'status').mockResolvedValue(); const old = editor.getValue(); editor.setValue('ordinary prose'); plugin.onEditorUpdate(update(old, editor.getValue())); await flush(); expect(confirm).not.toHaveBeenCalled(); expect(status).not.toHaveBeenCalled(); expect(Notice.instances.at(-1)?.text ?? '').not.toContain('Organized could not'); // the task note is gone: nothing to stop, no error
   });
   it('migrates linked projects once after layout ready, announces it with an undo, and never moves anything when writes are paused', async () => {
     const { h, plugin } = await loaded(); const folder = plugin.repo.projectFolder();
@@ -319,18 +319,18 @@ describe('plugin lifecycle and user-only editor actions', () => {
     plugin.safety.writable = false; await plugin.migrateProjects(); expect(h.texts.has('Plan.md')).toBe(true); expect(plugin.settings.projectsMigrated).toBe(false); plugin.safety.writable = true;
     Notice.instances.length = 0; h.layout[0](); await flush(); await vi.advanceTimersByTimeAsync(0); await flush();
     expect(h.texts.get(`${folder}/Plan.md`)).toContain('plan'); expect(h.texts.get(`${folder}/Plan.md`)).toContain('organized_type: project'); expect(plugin.settings.projectStartsSet).toBe(true); expect(plugin.settings.projectNotesMarked).toBe(true); expect(plugin.settings.projectsMigrated).toBe(true); expect(plugin.settings.knownProjects).toEqual([`${folder}/Kept.md`, `${folder}/Plan.md`, 'Ghost.md']);
-    const notice = Notice.instances.find(n => String(n.message instanceof DocumentFragment ? n.message.textContent : n.message).includes('Projects moved'))!; const text = (notice.message as DocumentFragment).textContent!;
+    const notice = Notice.instances.find(n => n.text.includes('Projects moved'))!; const text = (notice.message as DocumentFragment).textContent!;
     expect(text).toContain('2 project notes moved'); expect(text).toContain('1 skipped'); expect(text).toContain('Other/Plan.md');
     const undoButton = (notice.message as DocumentFragment).querySelector('button')!; undoButton.click(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush();
-    expect(h.texts.get('Plan.md')).toContain('plan'); expect(plugin.settings.knownProjects).toEqual(['Kept.md', 'Plan.md', 'Ghost.md']); expect(Notice.instances.at(-1)?.message).toBe('Project notes moved back.');
+    expect(h.texts.get('Plan.md')).toContain('plan'); expect(plugin.settings.knownProjects).toEqual(['Kept.md', 'Plan.md', 'Ghost.md']); expect(Notice.instances.at(-1)?.text).toBe('Project notes moved back');
     Notice.instances.length = 0; await plugin.migrateProjects(); expect(Notice.instances).toHaveLength(0); expect(h.texts.has('Plan.md')).toBe(true);
   });
   it('stays quiet when there is nothing to migrate and reports undo conflicts', async () => {
     const { h, plugin } = await loaded(); Notice.instances.length = 0; await plugin.migrateProjects(); expect(plugin.settings.projectsMigrated).toBe(true); expect(Notice.instances).toHaveLength(0);
     const task = await plugin.repo.create('Linked'); const folder = plugin.repo.projectFolder(); await h.add('Plan.md'); plugin.settings.projectsMigrated = false; await plugin.repo.update(task.id, t => ({ ...t, projects: ['Plan.md'] }));
     await plugin.migrateProjects(); const notice = Notice.instances.at(-1)!; await h.add('Plan.md'); (notice.message as DocumentFragment).querySelector('button')!.click(); await flush(); await vi.advanceTimersByTimeAsync(0); await flush();
-    expect(Notice.instances.at(-1)?.message).toContain('Some projects could not move back'); expect(h.texts.has(`${folder}/Plan.md`)).toBe(true);
-    plugin.settings.projectsMigrated = false; plugin.settings.knownProjects = []; const only = await h.add('Solo.md'); await plugin.repo.update(task.id, t => ({ ...t, projects: ['Solo.md'] })); h.files.set(`${folder}/Solo.md`, only); Notice.instances.length = 0; await plugin.migrateProjects(); expect(Notice.instances.at(-1)?.message).toBeTruthy();
+    expect(Notice.instances.at(-1)?.text).toContain('Some projects could not move back'); expect(h.texts.has(`${folder}/Plan.md`)).toBe(true);
+    plugin.settings.projectsMigrated = false; plugin.settings.knownProjects = []; const only = await h.add('Solo.md'); await plugin.repo.update(task.id, t => ({ ...t, projects: ['Solo.md'] })); h.files.set(`${folder}/Solo.md`, only); Notice.instances.length = 0; await plugin.migrateProjects(); expect(Notice.instances.at(-1)?.text).toBeTruthy();
   });
   it('finds the open note for the task list even when no editor event has fired and the panel has focus', async () => {
     const { h, plugin } = await loaded(); const file: any = await h.add('Daily/Today.md', '# Work\n- [ ] A'); const editor: any = { getValue: () => '# Work\n- [ ] A', getCursor: () => ({ line: 0, ch: 0 }) };
@@ -421,10 +421,10 @@ describe('plugin lifecycle and user-only editor actions', () => {
   it('marks old project notes once, only when writes are allowed, and says nothing when there are none', async () => {
     const { h, plugin } = await loaded(); const task = await plugin.repo.create('Linked'); await h.add('Old.md', 'old'); await plugin.repo.update(task.id, t => ({ ...t, projects: ['Old.md'] }));
     plugin.safety.writable = false; await plugin.markProjectNotes(); expect(plugin.settings.projectStartsSet).toBe(false); expect(h.texts.get('Old.md')).toBe('old'); plugin.safety.writable = true;
-    plugin.settings.projectStartsSet = false; Notice.instances.length = 0; await plugin.markProjectNotes(); expect(h.texts.get('Old.md')).toContain('organized_type: project'); expect(Notice.instances.at(-1)?.message).toContain('1 project note updated');
+    plugin.settings.projectStartsSet = false; Notice.instances.length = 0; await plugin.markProjectNotes(); expect(h.texts.get('Old.md')).toContain('organized_type: project'); expect(Notice.instances.at(-1)?.text).toContain('1 project note marked as project and');
     Notice.instances.length = 0; await plugin.markProjectNotes(); expect(Notice.instances).toHaveLength(0);
     plugin.settings.projectStartsSet = false; await plugin.markProjectNotes(); expect(Notice.instances).toHaveLength(0); expect(plugin.settings.projectStartsSet).toBe(true); expect(plugin.settings.projectNotesMarked).toBe(true);
-    await h.add('Two.md'); await h.add('Three.md'); plugin.settings.knownProjects = ['Two.md', 'Three.md']; plugin.settings.projectStartsSet = false; await plugin.markProjectNotes(); expect(Notice.instances.at(-1)?.message).toContain('2 project notes updated');
+    await h.add('Two.md'); await h.add('Three.md'); plugin.settings.knownProjects = ['Two.md', 'Three.md']; plugin.settings.projectStartsSet = false; await plugin.markProjectNotes(); expect(Notice.instances.at(-1)?.text).toContain('2 project notes marked as projects and');
   });
   it('refreshes every open markdown note, not only the focused one, and ignores views without an editor', async () => {
     const { h, plugin } = await loaded(); const a: any = { dispatch: vi.fn() }; const b: any = { dispatch: vi.fn() };
@@ -492,7 +492,7 @@ describe('a running timer follows its [/] marker', () => {
   const timer = async (plugin: any, id: string) => (await plugin.repo.read(id));
   it('stops when the slash becomes a space with the cursor on another line, and says so', async () => {
     const { plugin, task, before, editor } = await running(); const u = change(before, ' '); editor.setValue(u.state.doc.toString()); editor.setCursor({ line: 1, ch: 2 });
-    plugin.onEditorUpdate(u); await flush(); const stopped = await timer(plugin, task.id); expect(stopped.time_tracking_started_at).toBeNull(); expect(stopped.status).toBe('open'); expect(String(Notice.instances.at(-1)?.message)).toContain('its marker changed');
+    plugin.onEditorUpdate(u); await flush(); const stopped = await timer(plugin, task.id); expect(stopped.time_tracking_started_at).toBeNull(); expect(stopped.status).toBe('open'); expect(String(Notice.instances.at(-1)?.text)).toContain('its marker changed');
   });
   it('stops when the slash is deleted from any cursor position, and when the marker becomes done or canceled', async () => {
     for (const [insert, status] of [['', 'open'], ['x', 'completed'], ['X', 'completed'], ['-', 'canceled']] as const) {

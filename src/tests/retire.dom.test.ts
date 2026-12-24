@@ -32,7 +32,7 @@ describe("retiring tasks", () => {
     expect(h.texts.get(first.path)).toBe("# Work\n  - [>] Plan release\n  - [ ] Plain todo\n"); expect(h.texts.get(last.path)).toBe("- [x] Plan release\r\n- [ ] Plan release\r\n"); expect(h.texts.get(project.path)).toBe("## Open\n- [ ] Fix [[budget]]: a/b?\n");
     expect(h.texts.get(planNote.path)).toBe(before); expect(exists(h, h.repo.taskFile(twin.id)!.path)).toBe(true); expect(exists(h, h.repo.taskFile(odd.id)!.path)).toBe(true);
     expect(backup).toHaveBeenCalledOnce(); expect(backup.mock.calls[0][0].map(f => f.path).sort()).toEqual([first.path, last.path, project.path].sort()); expect(backup.mock.calls[0][1]).toEqual({ renames: [] });
-    const notice = Notice.instances.find(n => n.message instanceof DocumentFragment && n.message.textContent!.includes("Tasks retired"))!; expect((notice.message as DocumentFragment).textContent).toContain("3 of 3 tasks retired · 4 todos unlinked");
+    const notice = Notice.instances.find(n => n.text.includes("Tasks retired"))!; expect((notice.message as DocumentFragment).textContent).toContain("3 of 3 tasks retired · 4 todos unlinked");
     await h.service.undo(); expect(h.texts.get(first.path)).toContain(`organized:${plan.id}`); expect(h.texts.get(last.path)).toContain(`organized:${twin.id}`); expect(h.texts.get(project.path)).toContain(`organized:${odd.id}`);
   });
   it("renames task notes to their titles, links the todos and gives the names back on Undo", async () => {
@@ -65,7 +65,7 @@ describe("retiring: trash, selection, timers and failures", () => {
     const { h, plan, first, last } = await setup(); await h.service.retireTasks({ ...base, notes: "trash", lines: "link", yaml: "strip", keep: "description" }, backupOk());
     expect(h.raw.fileManager.trashFile).toHaveBeenCalledTimes(3); expect([...h.texts.keys()].some(k => k.startsWith("Tasks/") && !k.includes("Projects"))).toBe(false);
     expect(h.texts.get(first.path)).toBe("# Work\n  - [>] Plan release\n  - [ ] Plain todo\n"); expect(h.texts.get(last.path)).toBe("- [x] Plan release\r\n  > Ship it.\r\n- [ ] Plan release\r\n");
-    expect(h.service.undoChanges).toEqual([]); const message = String(Notice.instances.at(-1)!.message); expect(message).toContain("3 moved to Obsidian's trash"); expect(message).toContain("Undo is not offered");
+    expect(h.service.undoChanges).toEqual([]); const message = Notice.instances.at(-1)!.text; expect(message).toContain("3 moved to Obsidian's trash"); expect(message).toContain("Undo is not offered");
     h.service.undoChanges.length = 0; await h.service.undo(); expect(h.texts.get(first.path)).not.toContain(plan.id);
   });
   it("covers only finished tasks old enough when asked, and every task including recurring and running ones otherwise", async () => {
@@ -83,11 +83,11 @@ describe("retiring: trash, selection, timers and failures", () => {
   });
   it("reports nothing to do, a failed backup, and a task whose note went missing, without touching the others", async () => {
     const { h, plan, twin, first, last } = await setup();
-    await h.service.retireTasks({ ...base, which: "closed", olderThanDays: 3650 }, backupOk()); expect(Notice.instances.at(-1)?.message).toBe("No tasks match, so nothing was retired.");
+    await h.service.retireTasks({ ...base, which: "closed", olderThanDays: 3650 }, backupOk()); expect(Notice.instances.at(-1)?.text).toBe("Nothing was retired: No tasks match.");
     const original = h.texts.get(first.path); await expect(h.service.retireTasks(base, async () => { throw new Error("disk full"); })).rejects.toThrow("disk full"); expect(h.texts.get(first.path)).toBe(original);
     const lookup = h.repo.file.bind(h.repo); const twinPath = h.repo.taskFile(twin.id)!.path; const spy = vi.spyOn(h.repo, "file").mockImplementation(p => p === twinPath ? null : lookup(p));
     await h.service.retireTasks(base, backupOk()); spy.mockRestore();
-    const detail = (Notice.instances.find(n => n.message instanceof DocumentFragment && n.message.textContent!.includes("left unchanged"))!.message as DocumentFragment).textContent!; expect(detail).toContain("2 of 3 tasks retired"); expect(detail).toContain("1 left unchanged (Plan release)");
+    const detail = (Notice.instances.find(n => n.text.includes("left unchanged"))!.message as DocumentFragment).textContent!; expect(detail).toContain("2 of 3 tasks retired"); expect(detail).toContain("1 left unchanged (Plan release)");
     expect(h.texts.get(last.path)).toContain(`organized:${twin.id}`); expect(h.texts.get(first.path)).not.toContain(plan.id);
   });
   it("restores a task whose todos changed under it and puts a renamed note back, while the others go on", async () => {
@@ -95,16 +95,16 @@ describe("retiring: trash, selection, timers and failures", () => {
     const realEdit = h.service.edit.bind(h.service); const edit = vi.spyOn(h.service, "edit").mockImplementation(async (file, before, after, changes) => { if (!thrown && file.path === last.path) { thrown = true; throw new Error("changed"); } return realEdit(file, before, after, changes); });
     await h.service.retireTasks({ ...base, lines: "link", notes: "rename" }, backupOk()); edit.mockRestore();
     expect(planNote.path).toBe(h.repo.taskFile(plan.id)!.path); expect(h.texts.get(last.path)).toContain(`organized:${plan.id}`); expect(h.texts.get(last.path)).not.toContain(`organized:${twin.id}`); expect(exists(h, "Tasks/Plan release 2.md")).toBe(true);
-    const detail = (Notice.instances.find(n => n.message instanceof DocumentFragment && n.message.textContent!.includes("left unchanged"))!.message as DocumentFragment).textContent!; expect(detail).toContain("2 of 3 tasks retired"); expect(detail).toContain("1 left unchanged (Plan release)");
+    const detail = (Notice.instances.find(n => n.text.includes("left unchanged"))!.message as DocumentFragment).textContent!; expect(detail).toContain("2 of 3 tasks retired"); expect(detail).toContain("1 left unchanged (Plan release)");
   });
   it("does not stop when a renamed note cannot get its name back, and says which names Undo could not restore", async () => {
     const { h, plan, planNote } = await setup(); await h.service.retireTasks({ ...base, notes: "rename" }, backupOk());
-    h.files.set(`Tasks/${plan.id}.md`, planNote as never); await h.service.undo(); expect(String(Notice.instances.at(-1)!.message)).toContain("Undo preserved concurrent edits in");
+    h.files.set(`Tasks/${plan.id}.md`, planNote as never); await h.service.undo(); expect(String(Notice.instances.at(-1)!.text)).toContain("Undo preserved concurrent edits in");
   });
   it("leaves a task note in place when renaming fails, and survives a rename that cannot be taken back", async () => {
     const { h, plan, planNote } = await setup(); h.raw.fileManager.renameFile.mockRejectedValueOnce(new Error("locked"));
     await h.service.retireTasks({ ...base, notes: "rename" }, backupOk()); expect(planNote.path).toBe(h.repo.taskFile(plan.id)!.path); expect(h.texts.get("Daily/2026-01-05.md")).toContain(`organized:${plan.id}`);
-    expect(String((Notice.instances.find(n => n.message instanceof DocumentFragment && n.message.textContent!.includes("left unchanged"))!.message as DocumentFragment).textContent)).toContain("1 left unchanged");
+    expect(String((Notice.instances.find(n => n.text.includes("left unchanged"))!.message as DocumentFragment).textContent)).toContain("1 left unchanged");
     const failing = vi.spyOn(h.service, "edit").mockRejectedValue(new Error("locked too")); const rename = h.raw.fileManager.renameFile.getMockImplementation()!;
     h.raw.fileManager.renameFile.mockImplementation(async (file: any, to: string) => { if (file.path === "Tasks/Plan release.md") throw new Error("no way back"); return rename(file, to); });
     await h.service.retireTasks({ ...base, notes: "rename" }, backupOk()); failing.mockRestore();
@@ -113,7 +113,7 @@ describe("retiring: trash, selection, timers and failures", () => {
 });
 
 describe("retiring: unusual notes", () => {
-  const retired = (text: string) => Notice.instances.find(n => n.message instanceof DocumentFragment && n.message.textContent!.includes(text))?.message as DocumentFragment | undefined;
+  const retired = (text: string) => Notice.instances.find(n => n.text.includes(text))?.message as DocumentFragment | undefined;
   it("handles a task with no todos, todos in ordinary notes, the same task twice in a note, and a single task", async () => {
     Notice.instances.length = 0; const h = harness(true); await h.repo.create("Lone task"); await h.repo.create("Twice here");
     await h.service.retireTasks({ ...base, yaml: "strip", keep: "all" }, backupOk());
@@ -125,7 +125,7 @@ describe("retiring: unusual notes", () => {
     await h2.service.retireTasks({ ...base, notes: "trash", keep: "all" }, backupOk());
     // With no daily notes the last note found keeps the text; the same task twice in one note is unlinked both times.
     expect(h2.texts.get(meeting.path)).toBe("- [ ] Only one\n- [ ] Twice here\n- [ ] Twice here\n"); expect(h2.texts.get(archive.path)).toBe("- [ ] Twice here\n  - Tracked 10 min\n");
-    expect(String(Notice.instances.at(-1)!.message)).toContain("2 of 2 tasks retired · 4 todos unlinked · 2 moved to Obsidian's trash");
+    expect(String(Notice.instances.at(-1)!.text)).toContain("2 of 2 tasks retired · 4 todos unlinked · 2 moved to Obsidian's trash");
     const h3 = harness(true); const solo = await h3.repo.create("Solo"); await h3.add("A.md", `- [ ] Solo <!--organized:${solo.id}-->\n`); await h3.service.retireTasks(base, backupOk());
     expect(retired("1 of 1 task retired · 1 todo unlinked")!.textContent).toContain("note-backups (retire-1.json)");
   });
@@ -144,7 +144,7 @@ describe("retiring: unusual notes", () => {
   it("copes with a todo that was removed from a note after the notes were read", async () => {
     const h = harness(true); const task = await h.repo.create("Vanishing"); const note: any = await h.add("Daily/2026-01-05.md", `- [ ] Vanishing <!--organized:${task.id}-->\n`);
     await h.service.retireTasks(base, async () => { h.texts.set(note.path, "emptied\n"); return "plugin/note-backups/retire-2.json"; });
-    expect(h.texts.get(note.path)).toBe("emptied\n"); expect(Notice.instances.some(n => n.message instanceof DocumentFragment && n.message.textContent!.includes("1 of 1 task retired · 0 todos unlinked"))).toBe(true);
+    expect(h.texts.get(note.path)).toBe("emptied\n"); expect(Notice.instances.some(n => n.text.includes("1 of 1 task retired · 0 todos unlinked"))).toBe(true);
   });
 });
 

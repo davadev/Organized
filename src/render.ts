@@ -1,4 +1,5 @@
-import { Component, MarkdownPostProcessorContext, MarkdownRenderer, MarkdownRenderChild, Notice, setIcon } from "obsidian";
+import { Component, MarkdownPostProcessorContext, MarkdownRenderer, MarkdownRenderChild, setIcon } from "obsidian";
+import { notify } from "./notice";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import { EditorSelection, StateEffect, StateField, RangeSetBuilder, EditorState, Extension, Prec } from "@codemirror/state";
 import { editorLivePreviewField, Platform } from "obsidian";
@@ -47,7 +48,7 @@ function projectLinks(owner: Organized, host: HTMLElement, task: Task): void {
   for (const project of task.projects) {
     const link = host.createEl("a", { text: projectName(project), cls: "organized-property organized-project-link", href: "#", attr: { "aria-label": `Open project ${projectName(project)}` } });
     const color = owner.repo.projectColor(project); if (color) { link.setAttribute("data-project", ""); link.setCssProps({ "--organized-chip-bg": rgbOf(color) }); }
-    link.addEventListener("click", event => { event.preventDefault(); const file = owner.repo.file(project); if (file) void owner.app.workspace.getLeaf(false).openFile(file); else new Notice(`The project note ${project} no longer exists.`); });
+    link.addEventListener("click", event => { event.preventDefault(); const file = owner.repo.file(project); if (file) void owner.app.workspace.getLeaf(false).openFile(file); else notify("Project note not found", `${project} no longer exists.`); });
   }
 }
 /** Properties whose width or presence differs between todos. */

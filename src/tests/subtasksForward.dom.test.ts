@@ -47,7 +47,7 @@ describe("forwarding or scheduling a parent takes its unfinished subtasks along"
     expect(f.titles(TARGET)).toEqual(["0_:Parent", "1_:Grand", "1/:Running"]);
     const g = await fixture(); const real = g.service.schedule.bind(g.service); let calls = 0;
     g.service.schedule = (async (...args: Parameters<typeof real>) => { if (++calls === 3) throw new Error("conflict"); return real(...args); }) as typeof real;
-    await g.service.schedule(g.ctx(), "2020-01-02", "forward"); expect(Notice.instances.some(n => String(n.message).includes("Could not move 1 subtask with “Parent”"))).toBe(true);
+    await g.service.schedule(g.ctx(), "2020-01-02", "forward"); expect(Notice.instances.some(n => n.text.includes("Not moved with “Parent”"))).toBe(true);
   });
   it("puts a subtask moved on its own under its parent when the target has the parent, and at the end of the section when not", async () => {
     const f = await fixture(); await f.service.schedule({ file: f.origin, line: parseTasks(f.texts.get(ORIGIN)!).find(t => t.id === f.open.id)! }, "2020-01-02", "forward", "manual", [], { cascade: false });
@@ -72,7 +72,7 @@ describe("scheduling from the panel and auto-forward move the family too", () =>
   it("auto-forwards a parent block once, with no conflict for the subtasks that came along", async () => {
     const f = await fixture(); const today: any = await f.add(`Daily/${localDate()}.md`, "");
     await f.service.reconcile(today); expect(f.titles(today.path)).toEqual(["0_:Parent", "1/:Running", "1_:Open", "2_:Grand"]);
-    expect(Notice.instances.some(n => String(n.message).includes("conflict"))).toBe(false);
+    expect(Notice.instances.some(n => n.text.includes("conflict"))).toBe(false);
   });
 });
 

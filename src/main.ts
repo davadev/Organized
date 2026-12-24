@@ -1,4 +1,5 @@
-import { Editor, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { Editor, MarkdownView, Platform, Plugin, TFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { notify } from "./notice";
 import { Transaction } from "@codemirror/state";
 import { EditorView, ViewUpdate } from "@codemirror/view";
 import { ACTION_MARKERS, BLOCKED_MARKER, duplicateRepeats, parentIds, parseTasks, sameNesting, unclearIds, NOTE_MARKER, NoteSection, PROJECT_MARKER, RECURRING_MARKER, SECTION_MARKERS, SUBTASK_MARKER, TaskLine, TIME_MARKER, writeNoteSection } from "./codec";
@@ -59,8 +60,8 @@ export default class Organized extends Plugin {
       const adapter = this.app.vault.adapter; const crashPath = crashStatePath(this.manifest, this.app.vault.configDir);
       const decision = decideOnLoad(await readCrashState(adapter, crashPath), 5);
       await writeCrashState(adapter, crashPath, decision.next);
-      if (decision.action === "trip-threshold") { new Notice("Organized detected repeated unsuccessful starts. Features are paused this launch. Disable/re-enable Organized after updating, or report the problem.", 0); return; }
-      this.safety = new DataSafety(adapter, this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`, this.manifest.version, message => { new Notice(message, 12000); });
+      if (decision.action === "trip-threshold") { notify("Organized is paused", "It detected repeated unsuccessful starts, so its features are off this launch. Disable/re-enable Organized after updating, or report the problem.", { duration: 0 }); return; }
+      this.safety = new DataSafety(adapter, this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`, this.manifest.version, (title, detail) => { notify(title, detail, { duration: 12000 }); });
       await this.safety.prepare();
       this.role = loadRole(this.app);
       this.settingsRaw = object(await this.loadData()); const saved = object(this.settingsRaw.settings ?? this.settingsRaw); this.settings = settingsFrom(saved);
@@ -147,7 +148,7 @@ export default class Organized extends Plugin {
     if (this.unloaded || !this.loaded || !this.safety.writable || this.role === "mirror" || !this.settings.startAtPlannedTime) return;
     void this.run(async () => {
       const ended = await this.service.applyPlanning();
-      if (ended.length) new Notice(ended.length === 1 ? `Planned time for “${ended[0]}” is over: its timer stopped at the end of the block. Start it again if you need longer.` : `Planned time is over for ${ended.length} tasks: ${ended.map(title => `“${title}”`).join(", ")}. Their timers stopped at the end of the block; start one again if you need longer.`, 10000);
+      if (ended.length) notify("Planned time is over", ended.length === 1 ? `The timer of “${ended[0]}” stopped at the end of the block. Start it again if you need longer.` : `The timers of ${ended.length} tasks stopped at the end of the block: ${ended.map(title => `“${title}”`).join(", ")}. Start one again if you need longer.`, { duration: 10000 });
     });
   }
   assertWritable(): void { if (!this.safety.writable) throw new Error("Writes paused to protect newer/unreadable settings. Restore a compatible backup or update Organized."); }
@@ -195,13 +196,13 @@ export default class Organized extends Plugin {
   /** Opens the note of this release again (what changed since the last stable one), whatever has been shown before. */
   showWhatsNew(): void {
     const notes = notesOfLine(this.manifest.version);
-    if (!notes.length) { new Notice(`There are no release notes for ${this.manifest.version}.`); return; }
+    if (!notes.length) { notify("No release notes", `There are none for ${this.manifest.version}.`); return; }
     this.openWhatsNew(notes);
   }
   private openWhatsNew(notes: ReleaseNote[]): void {
     new WhatsNewModal(this.app, notes, () => {
       this.settings.showWhatsNew = false; this.saveSettings(false);
-      new Notice("Release notes are off. You can turn them on again in the settings of Organized.", 8000);
+      notify("Release notes are off", "You can turn them on again in the settings of Organized.");
     }).open();
   }
   /** Remembers a task panel card as folded or open; it holds for every task. */
@@ -223,23 +224,17 @@ export default class Organized extends Plugin {
     const result = await this.service.migrateProjects();
     this.settings.projectsMigrated = true; this.remapKnownProjects(result.moved);
     if (!result.moved.length && !result.skipped.length) return;
-    const fragment = createFragment(); const notice = fragment.createDiv({ cls: "organized-notice" });
-    notice.createDiv({ cls: "organized-notice-title", text: "Projects moved into the task folder" });
-    notice.createDiv({ cls: "organized-notice-detail", text: `${result.moved.length} project note${result.moved.length === 1 ? "" : "s"} moved to ${this.repo.projectFolder()}${result.skipped.length ? ` · ${result.skipped.length} skipped because the destination exists or the move failed: ${result.skipped.join(", ")}` : ""}.` });
-    if (result.moved.length) {
-      const undo = notice.createEl("button", { text: "Undo", cls: "organized-notice-undo" });
-      undo.addEventListener("click", () => { void this.run(async () => {
+    const undo = () => { void this.run(async () => {
         const back = result.moved.map(m => ({ from: m.to, to: m.from })); const reverted = await this.service.moveProjects(back);
-        this.remapKnownProjects(reverted.moved); new Notice(reverted.skipped.length ? `Some projects could not move back: ${reverted.skipped.join(", ")}` : "Project notes moved back.");
-      }); });
-    }
-    new Notice(fragment, 15000);
+        this.remapKnownProjects(reverted.moved); if (reverted.skipped.length) notify("Some projects could not move back", reverted.skipped.join(", ")); else notify("Project notes moved back");
+      }); };
+    notify("Projects moved into the task folder", `${result.moved.length} project note${result.moved.length === 1 ? "" : "s"} moved to ${this.repo.projectFolder()}${result.skipped.length ? ` · ${result.skipped.length} skipped because the destination exists or the move failed: ${result.skipped.join(", ")}` : ""}.`, { duration: 15000, ...(result.moved.length ? { undo } : {}) });
   }
   /** One-time: project notes made before the marker or the start date existed get `organized_type: project` and `organized_start` (today), so the picker lists them and a project knows when it began. */
   async markProjectNotes(): Promise<void> {
     if (this.settings.projectStartsSet || !this.safety.writable) return;
     const updated = await this.service.markProjects(); this.settings.projectNotesMarked = true; this.settings.projectStartsSet = true; this.saveSettings(false);
-    if (updated) new Notice(`${updated} project note${updated === 1 ? "" : "s"} updated: marked as projects and given a start date (today).`, 12000);
+    if (updated) notify("Project notes updated", `${updated} project note${updated === 1 ? "" : "s"} marked as project${updated === 1 ? "" : "s"} and given a start date (today).`, { duration: 12000 });
   }
   /** Opens the Retire window. Choices that remove something (properties, the task note itself) ask once more before anything is written. */
   retireTasks(): void {
@@ -257,7 +252,7 @@ export default class Organized extends Plugin {
     if (this.settings.taskNotesMigrated || !this.safety.writable) return;
     let result: Awaited<ReturnType<TaskService["migrateTaskBodies"]>>;
     try { result = await this.service.migrateTaskBodies(files => this.safety.writeBackup("task-notes", files)); }
-    catch (error) { new Notice(`Task notes were not updated (nothing was changed): ${error instanceof Error ? error.message : String(error)}`, 12000); return; }
+    catch (error) { notify("Task notes not updated", `Nothing was changed: ${error instanceof Error ? error.message : String(error)}`, { duration: 12000 }); return; }
     if (!result.failed.length) { this.settings.taskNotesMigrated = true; this.saveSettings(false); }
     if (!result.changes.length && !result.failed.length) return;
     const count = result.changes.length;
@@ -268,9 +263,9 @@ export default class Organized extends Plugin {
     if ((this.settings.taskNoteNamesMigrated && !again) || !this.safety.writable) return;
     let result: Awaited<ReturnType<TaskService["migrateTaskNames"]>>;
     try { result = await this.service.migrateTaskNames(extra => this.safety.writeBackup("task-names", [], extra)); }
-    catch (error) { new Notice(`Task notes were not renamed (nothing was changed): ${error instanceof Error ? error.message : String(error)}`, 12000); return; }
+    catch (error) { notify("Task notes not renamed", `Nothing was changed: ${error instanceof Error ? error.message : String(error)}`, { duration: 12000 }); return; }
     this.settings.taskNoteNamesMigrated = true; this.saveSettings(false);
-    if (!result.renames.length && !result.failed.length) { if (again) new Notice("Every task note already carries its title."); return; }
+    if (!result.renames.length && !result.failed.length) { if (again) notify("Nothing to rename", "Every task note already carries its title."); return; }
     const count = result.renames.length;
     this.service.summarize([], "Task notes renamed", `${count} task note${count === 1 ? "" : "s"} now carry the title of their todo. The planned names are saved in the plugin folder (note-backups). Update Organized on your other devices too: an older version looks for task notes by their id.${result.failed.length ? ` ${result.failed.length} could not be renamed and keep their id (${result.failed.join(", ")}); the command Rename task notes to their titles tries again.` : ""}`, result.renames);
   }
@@ -279,21 +274,21 @@ export default class Organized extends Plugin {
     if ((this.settings.subtaskNestingMigrated && this.settings.subtaskIndentMigrated && !again) || !this.safety.writable) return;
     let result: Awaited<ReturnType<TaskService["nestSubtaskLines"]>>;
     try { result = await this.service.nestSubtaskLines(files => this.safety.writeBackup("subtask-indent", files)); }
-    catch (error) { new Notice(`Subtasks were not indented (nothing was changed): ${error instanceof Error ? error.message : String(error)}`, 12000); return; }
+    catch (error) { notify("Subtasks not indented", `Nothing was changed: ${error instanceof Error ? error.message : String(error)}`, { duration: 12000 }); return; }
     if (!result.failed.length) { this.settings.subtaskNestingMigrated = true; this.settings.subtaskIndentMigrated = true; this.saveSettings(false); }
-    if (!result.changes.length && !result.failed.length) { if (again) new Notice("Every subtask is already indented under its parent."); return; }
+    if (!result.changes.length && !result.failed.length) { if (again) notify("Nothing to indent", "Every subtask is already indented under its parent."); return; }
     const notes = new Set(result.changes.map(c => c.file.path)).size;
     this.service.summarize(result.changes, "Subtasks indented", `${notes} note${notes === 1 ? "" : "s"} updated: subtasks now sit under their parents. The old text is saved in the plugin folder (note-backups).${result.failed.length ? ` ${result.failed.length} could not be updated and will be retried next start.` : ""}`);
   }
   /** On demand: write project notes afresh from the tasks linked to them, for notes a sync has muddled. */
   async rebuildProjects(): Promise<void> {
-    if (!this.safety.writable) { new Notice("Organized is read-only right now, so project notes were not rebuilt."); return; }
+    if (!this.safety.writable) { notify("Project notes not rebuilt", "Organized is read-only right now."); return; }
     if (!(await this.confirm("The note of every linked project is rebuilt from its tasks: each task once, under its status. A missing note is created when the project has an open task. Color, budgets and your own text stay. Tasks are not changed, except that a project link spelled differently from its note is corrected. Let your sync finish first, and run this on one device only.", "Rebuild project notes", "Rebuild"))) return;
     await this.run(async () => {
       const { changes, rebuilt, created, failed, unlinked } = await this.service.rebuildProjects(files => this.safety.writeBackup("project-notes", files));
       this.rememberProjects(created);
       const left = `${failed.length ? ` Left as they were: ${failed.join(", ")}.` : ""}${unlinked.length ? ` No task links to: ${unlinked.join(", ")}. Link one with [j] to include such a project.` : ""}`;
-      if (!changes.length && !created.length && !failed.length) { new Notice(`Every linked project note already matches its tasks.${left}`, left ? 12000 : undefined); return; }
+      if (!changes.length && !created.length && !failed.length) { notify("Nothing to rebuild", `Every linked project note already matches its tasks.${left}`, left ? { duration: 12000 } : {}); return; }
       this.service.summarize(changes, rebuilt ? "Project notes rebuilt" : "Project notes checked", `${rebuilt} project note${rebuilt === 1 ? "" : "s"} rebuilt${created.length ? ` (${created.length} newly created)` : ""}.${rebuilt > created.length ? " The old text is saved in the plugin folder (note-backups)." : ""}${left}`);
     });
   }
@@ -325,27 +320,27 @@ export default class Organized extends Plugin {
   /** The day whose note "Add missing recurring and scheduled tasks" is creating and filling, so the no-fill notice stays quiet for it. */
   private catchingUp: string | null = null;
   /** A notice that is shown once per distinct text in a session. */
-  private tellOnce(message: string): void { if (this.told.has(message)) return; this.told.add(message); new Notice(message, 12000); }
+  private tellOnce(title: string, detail: string): void { if (this.told.has(detail)) return; this.told.add(detail); notify(title, detail, { duration: 12000 }); }
   /** Task notes the list leaves out would otherwise just stop repeating without a word. */
   private reportSkipped(copies: string[], broken: string[]): void {
     const parts = [copies.length ? `share a task id with another note (${copies.join(", ")}): delete or change the id of one` : "", broken.length ? `cannot be read as tasks (${broken.join(", ")}): check their properties` : ""].filter(Boolean);
-    this.tellOnce(`Organized left out task notes that ${parts.join("; and ")}. Until then those tasks are not listed and do not repeat.`);
+    this.tellOnce("Some task notes are left out", `They ${parts.join("; and ")}. Until then those tasks are not listed and do not repeat.`);
   }
   /** A secondary or mirror device does not fill new daily notes; say so, once per note, so a day without its recurring or scheduled tasks is not a mystery. */
   private explainNoFill(file: TFile): void {
     const date = this.service.daily.date(file.path); if (!date || date < localDate() || date === this.catchingUp) return;
-    this.tellOnce(`This device is ${this.role === "mirror" ? "a mirror" : "secondary"}, so it did not add recurring or scheduled tasks to ${file.path}. Let your main device add them and sync, or run "Add missing recurring and scheduled tasks to this daily note".`);
+    this.tellOnce("Daily note not filled here", `This device is ${this.role === "mirror" ? "a mirror" : "secondary"}, so it did not add recurring or scheduled tasks to ${file.path}. Let your main device add them and sync, or run "Add missing recurring and scheduled tasks to this daily note".`);
   }
   /** Tells, without changing anything, when a daily note holds the same recurring line twice. */
   private async warnDuplicates(file: TFile): Promise<void> {
     try {
       if (!this.service.daily.date(file.path)) return;
       const extra = duplicateRepeats(parseTasks(await this.repo.readText(file))).length;
-      if (extra) this.tellOnce(`${file.path} has ${extra} duplicate recurring line${extra === 1 ? "" : "s"} (two devices filled it). Run "Remove duplicate recurring lines in this note" to clean up.`);
+      if (extra) this.tellOnce("Duplicate recurring lines", `${file.path} has ${extra} duplicate recurring line${extra === 1 ? "" : "s"} (two devices filled it). Run "Remove duplicate recurring lines in this note" to clean up.`);
     } catch { /* The note went away; nothing to say. */ }
   }
   private async removeDuplicates(file: TFile): Promise<void> {
-    await this.run(async () => { if (!(await this.service.removeDuplicateRepeats(file))) new Notice("No duplicate recurring lines in this note."); });
+    await this.run(async () => { if (!(await this.service.removeDuplicateRepeats(file))) notify("Nothing to clean up", "No duplicate recurring lines in this note."); });
   }
   /** The recurring tasks that belong on the open daily note (today's when another note is open) and are missing from it. */
   private async addMissingRecurring(): Promise<void> {
@@ -355,15 +350,15 @@ export default class Organized extends Plugin {
     this.catchingUp = date;
     try { await this.run(async () => {
       const added = await this.service.catchUp(date);
-      new Notice(added.length ? `Added ${added.length} task${added.length === 1 ? "" : "s"} to ${date}: ${added.join(", ")}.` : `Nothing was missing from ${date}.`);
+      if (added.length) notify(`Added ${added.length} task${added.length === 1 ? "" : "s"} to ${date}`, `${added.join(", ")}.`); else notify("Nothing to add", `Nothing was missing from ${date}.`);
     }); } finally { this.catchingUp = null; }
   }
   /** The safety net for the daily carry-forward: unfinished tasks left in earlier daily notes come to today (see `TaskService.carryLeftBehind`). Only the main device writes daily notes. */
   private async carryLeftBehind(): Promise<void> {
-    if (this.role !== "main") { new Notice("Carrying tasks to today writes the daily note: run it on the main device."); return; }
+    if (this.role !== "main") { notify("Run this on the main device", "Carrying tasks to today writes the daily note."); return; }
     await this.run(async () => {
       const { moved, skipped } = await this.service.carryLeftBehind();
-      if (!moved.length) new Notice(skipped.length ? `Nothing was moved. Not moved: ${skipped.join("; ")}.` : "No unfinished task was left behind in earlier daily notes.", skipped.length ? 12000 : undefined);
+      if (!moved.length) notify("Nothing was moved", skipped.length ? `Not moved: ${skipped.join("; ")}.` : "No unfinished task was left behind in earlier daily notes.", skipped.length ? { duration: 12000 } : {});
     });
   }
   private paintedDay = localDate();
@@ -525,7 +520,7 @@ export default class Organized extends Plugin {
   editMarker(editor: Editor): void {
     // The whole note is parsed: on its own, an indented subtask line reads as a code block.
     const line = editor.getCursor().line; const task = parseTasks(editor.getValue()).find(t => t.line === line);
-    if (!task) { new Notice("Put the cursor on a todo line (- [ ] ...) first."); return; }
+    if (!task) { notify("No todo here", "Put the cursor on a todo line (- [ ] ...) first."); return; }
     editor.setSelection({ line, ch: task.prefix.length }, { line, ch: task.prefix.length + 1 });
   }
   async addSubtask(editor: Editor, file: TFile): Promise<void> {
@@ -555,7 +550,7 @@ export default class Organized extends Plugin {
         // The task may have been stopped, finished or deleted since; then there is nothing to stop.
         const running = await this.repo.read(id).catch(() => null); if (!running?.time_tracking_started_at) return;
         await this.service.status(id, next); const task = await this.repo.read(id);
-        new Notice(`Timer stopped for "${task.title}" because ${after.has(id) ? "its marker changed" : "its todo was removed"}. ${formatMinutes(Math.floor(task.time_tracked_seconds / 60))} tracked so far.`);
+        notify("Timer stopped", `“${task.title}”: ${after.has(id) ? "its marker changed" : "its todo was removed"}. ${formatMinutes(Math.floor(task.time_tracked_seconds / 60))} tracked so far.`);
       }).catch(report);
     }
   }
@@ -563,7 +558,7 @@ export default class Organized extends Plugin {
   private warnPastedCopies(update: ViewUpdate): void {
     const lines = (text: string) => { const found = new Map<string, TaskLine[]>(); for (const t of parseTasks(text)) if (t.id) found.set(t.id, [...(found.get(t.id) ?? []), t]); return found; };
     const before = lines(update.startState.doc.toString());
-    for (const [id, copies] of lines(update.state.doc.toString())) if (copies.length > 1 && copies.length > (before.get(id)?.length ?? 0)) new Notice(`“${copies[0].title}” is now on ${copies.length} lines in this note. Delete one copy: its status cannot change while it is on more than one. For a separate task, use "Duplicate as new task".`, 10000);
+    for (const [id, copies] of lines(update.state.doc.toString())) if (copies.length > 1 && copies.length > (before.get(id)?.length ?? 0)) notify(`“${copies[0].title}” is now on ${copies.length} lines`, "Delete one copy in this note: the status cannot change while there is more than one. For a separate task, use \"Duplicate as new task\".", { duration: 10000 });
   }
   onEditorUpdate(update: ViewUpdate): void {
     if (update.selectionSet) this.followCursor();
@@ -707,7 +702,7 @@ export default class Organized extends Plugin {
   /** Asks why a task is blocked and when it resurfaces. From a typed `[B]` (`typed`), cancelling puts the todo's own marker back. A recurring task repeats on its own and cannot be blocked. */
   pickBlocked(task: Task, context?: Context, typed = false): void {
     const restore = typed && context ? () => { void this.run(() => this.service.clean(context, markerOf(task))); } : undefined;
-    if (task.recurring) { new Notice(`“${task.title}” repeats on its own, so it cannot be blocked.`); restore?.(); return; }
+    if (task.recurring) { notify("Cannot be blocked", `“${task.title}” repeats on its own.`); restore?.(); return; }
     const initial = { kind: task.blocked_kind ?? "waiting" as const, days: task.blocked_interval_days ?? this.settings.blockedDefaultDays, mode: task.blocked_mode ?? this.settings.blockedDefaultMode };
     new BlockedModal(this.app, task.title, initial, setup => this.run(() => this.service.block(task.id, setup, context)), restore).open();
   }
@@ -719,7 +714,7 @@ export default class Organized extends Plugin {
   private async addSubtaskFromMarker(task: Task, context: Context): Promise<void> {
     await this.run(() => this.service.clean(context, markerOf(task)));
     const active = this.activeEditor();
-    if (!active || active.file.path !== context.file.path) { new Notice("Open the note to add a subtask."); return; }
+    if (!active || active.file.path !== context.file.path) { notify("Subtask not added", "Open the note first."); return; }
     await this.addSubtask(active.editor, active.file);
   }
   /** Asks for a block of time on the todo, worked or planned (on the day of its daily note, or today), then puts the todo's own marker back. Cancelling puts the marker back as well. */

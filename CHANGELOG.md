@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Every notice looks the same.** Errors, results and hints were a block of plain text, and only notices with Undo had the short bold title with a smaller line below it. All of them have that shape now, so the title alone says what happened. Notices with an explanation stay at least eight seconds, as some closed before they could be read, and the retire and rename progress counts in place.
 - **Rebuilding reaches every linked project.** *Rebuild project notes from their tasks…* left some notes alone: those with todos linked by an older version's ids, a line starting with triple backticks, or an unclosed code block, those kept in the task folder, and those whose tasks are all finished. They are rebuilt now, and the conflict blocks a sync writes into a note edited on two devices (`<<<<<<< LOCAL` … `>>>>>>> REMOTE`) are resolved, keeping the words of both sides. A link spelled differently from its note (capitals, accents) is corrected, and the notice says why a note was left and which project notes no task links to.
 - **Status changes read a handful of notes, not the whole vault.** After one first look, only the notes that hold the task and notes that changed are read. In a test vault of 4,500 notes one status change went from about 6,000 reads to under 10.
 - **Undo takes back what its notice is about.** With two notices on screen, Undo on the older one took back the newer change.

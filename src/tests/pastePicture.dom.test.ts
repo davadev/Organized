@@ -49,7 +49,7 @@ describe('pasting a picture into the description in the side panel', () => {
   });
   it('reports a picture that cannot be saved and leaves the text alone', async () => {
     const s = await editing('Text'); s.h.raw.vault.createBinary.mockRejectedValueOnce(new Error('Disk full')); s.paste([picture()]); await flush();
-    expect(Notice.instances.at(-1)?.message).toContain('Disk full'); expect(s.field.value).toBe('Text'); expect(s.note()).toContain('Text');
+    expect(Notice.instances.at(-1)?.text).toContain('Disk full'); expect(s.field.value).toBe('Text'); expect(s.note()).toContain('Text');
     s.paste([picture()]); await flush(); expect(s.field.value).toContain('![[');
   });
 });
