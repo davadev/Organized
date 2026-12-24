@@ -112,6 +112,7 @@ Native interface changes documents, menus and notices, and the host shim cannot 
 6. Open the settings of Organized and change the daily-note source: title, layout and swiping back still work.
 7. Scroll the side panel to its end: the last row clears the navigation bar.
 8. Under Settings → Interface, add **Open inspector** and **Schedule task…** to the navigation bar and the editor toolbar: each shows its own icon, and the panel's is a ticked list, not a calendar.
+9. Open **Repair tasks and notes…**, the task picker (type `- [ ] `) and Priority: each list fills the width of the screen like the command palette.
 8. Copy a picture, edit a Description in the side panel and paste: the picture lands in the attachment folder and shows in the description. Check that the system offers **Paste** at all for a picture there; also check desktop.
 
 ## Mobile toolbar picker regression

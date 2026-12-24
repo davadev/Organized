@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Lists fill the phone's width again.** The task picker, the priority list and the repair list were narrower than the screen and stuck to its left edge on Obsidian 1.16, because Organized set a dialog width on them. They now use Obsidian's own frame, on desktop too, like the command palette.
 - **One repair command instead of five.** *Repair tasks and notes…* lists the repairs with a word on when each helps: subtask links and duplicate recurring lines in the open note, and rebuilding project notes, indenting subtasks and renaming task notes in the whole vault. Their separate commands are gone, so a hotkey or toolbar button set for one of them has to be set again for the new command.
 - **Every command has its own icon.** Obsidian 1.16 lets you put commands on the phone's navigation bar and editor toolbar, where only the icon shows, and Organized had none. The plugin itself (ribbon, panel tab and *Open inspector*) now has a ticked list instead of a calendar, which looked like Obsidian's daily note.
 - **Every notice looks the same.** Errors, results and hints were a block of plain text, and only notices with Undo had the short bold title with a smaller line below it. All of them have that shape now, so the title alone says what happened. Notices with an explanation stay at least eight seconds, as some closed before they could be read, and the retire and rename progress counts in place.
