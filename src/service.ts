@@ -1093,7 +1093,7 @@ export class TaskService {
     const rebuilt = changes.length + created.length;
     for (const task of respell) { try { await this.recorded(task.id, changes, () => this.repo.update(task.id, t => ({ ...t, projects: [...new Set(t.projects.map(actual))] }))); } catch (error) { fail(task.title, error); } }
     const unlinked: string[] = [];
-    for (const project of this.repo.projectNotes()) if (!linked.has(project) && (await this.repo.idsIn(this.repo.file(project)!)).size) unlinked.push(project);
+    for (const file of this.repo.app.vault.getMarkdownFiles()) if (this.repo.isProjectNote(file) && !linked.has(file.path) && (await this.repo.idsIn(file)).size) unlinked.push(file.path);
     return { changes, rebuilt, created, failed, unlinked };
   }
   /** Gives every project note that predates the project marker its frontmatter: linked ones, remembered ones and anything already in the project folder. */
