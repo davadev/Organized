@@ -81,6 +81,7 @@ In Live Preview and source mode on desktop, bind a key to **Edit checkbox marker
 - Command *Carry left-behind tasks to today* (main device): unfinished tasks whose latest todo sits in an earlier daily note and that are not in today's or a later note come to today, with one Undo. Recurring, done, canceled, blocked and converted tasks and tasks scheduled for a later day are left alone. A ticked, canceled or blocked todo whose task is still open, and a todo whose task note is missing, are named in the notice instead of moved. Meant for checking that the automatic carry-forward missed nothing; it is not documented for users.
 
 ## Blocked status (manual)
+- Type `[-]` and `[x]` on a plain todo: it is canceled or ticked and stays a plain todo (no task note, no picker); `[<]` on a plain todo still creates a task.
 - Type `[B]` on a linked todo and on a plain todo: the dialog opens with the task's remembered choice or the settings' defaults; Escape puts the old marker back. A recurring task shows a notice instead.
 - With a due date of today (edit `blocked_next`), open or create a daily note: reminder mode writes `[B]` and keeps the task blocked; open mode writes `[ ]` and clears the block.
 - Hourglass icon and orange colour in the panel (status select, list card, hero) in light and dark themes, on phone width too.
