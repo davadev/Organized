@@ -273,7 +273,7 @@ Identity and recurrence comments stay hidden in Live Preview, including the line
 | `[!]` | High/medium/low/none priority, constrained sort, then clear |
 | `[a]` | Open the Description section for inline editing (autosaves), then clear. A picture pasted there is saved in your attachment folder and embedded |
 | `[x]`, `[ ]` | Complete/reopen; stop active timer idempotently. Completing also completes the todo's open [subtasks](#link-or-create-tasks) |
-| `[-]` | Reversible cancellation; recurring dates cancel independently. Also cancels open subtasks |
+| `[-]` | Reversible cancellation; recurring dates cancel independently. Also cancels open subtasks. Typed on a plain todo it cancels it and leaves it a plain todo |
 | `[*]` | Toggle favorite |
 | `[s]` | Open the Sources section for inline Markdown references (URLs/Obsidian links, optional labels/citations) |
 | `[j]` | Multi-select project notes; missing selected notes are created in the `Projects/` folder inside the task folder with `organized_type: project` and an `organized_start` date in their frontmatter and **Open / In progress / Ongoing / Done** headings that linked tasks move between as their status changes, and only such notes are listed. In the picker, the arrow keys and Tab move through the search box, the list and Save links, Enter ticks a project, Enter in the search box picks the best match and Ctrl/Cmd+Enter saves. Closing the picker any other way also keeps what you ticked; with nothing changed it only puts the marker back. A project can have a colour (`organized_color: "#rrggbb"`, set from the Projects tab) shown as a dot beside its name on task cards and as the fill of its blocks in the calendar |

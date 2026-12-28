@@ -249,6 +249,16 @@ describe('bug hunt regressions', () => {
     const create = vi.spyOn(repo, 'create'); const plain = editor.getValue() + '\n- [ ] Plain'; editor.setValue(plain); editor.setCursor({ line: 4, ch: 3 }); const at = plain.lastIndexOf('[') + 1;
     press(box); editor.setValue(plain.slice(0, at) + 'x' + plain.slice(at + 1)); plugin.onEditorUpdate(changed(plain, at, at + 1, 'x')); await flush(); expect(create).not.toHaveBeenCalled(); expect(editor.getValue()).toContain('- [x] Plain');
   });
+  it('typing x, X or - in a plain todo ticks or cancels it and leaves it plain, while another action marker still makes it a task', async () => {
+    const { h, plugin } = await loaded(); await ready(h); const { repo } = plugin; const create = vi.spyOn(repo, 'create');
+    for (const marker of ['x', 'X', '-']) {
+      const before = '- [ ] Plain\n'; const file: any = await h.add(`Typed${marker === 'X' ? 'Cap' : marker === '-' ? 'Cancel' : 'Done'}.md`, before); const editor = h.setActive(file, before); editor.setCursor({ line: 0, ch: 3 });
+      const after = before.replace('[ ]', `[${marker}]`); editor.setValue(after); h.texts.set(file.path, after); plugin.onEditorUpdate(changed(before, 3, 4, marker, 'input.type')); await flush();
+      expect(create).not.toHaveBeenCalled(); expect(editor.getValue()).toBe(after);
+    }
+    const file: any = await h.add('TypedSchedule.md', '- [ ] Plain\n'); const editor = h.setActive(file, '- [ ] Plain\n'); editor.setCursor({ line: 0, ch: 3 });
+    editor.setValue('- [<] Plain\n'); h.texts.set(file.path, '- [<] Plain\n'); plugin.onEditorUpdate(changed('- [ ] Plain\n', 3, 4, '<', 'input.type')); await flush(); expect(create).toHaveBeenCalledTimes(1);
+  });
   it('a todo pasted as a second copy of its task is named at once, its status is refused until one copy is deleted, and the ticked box gets its marker back', async () => {
     const { h, plugin } = await loaded(); await ready(h); const { repo } = plugin;
     const task = await repo.create('Moved'); const line = `- [ ] Moved <!--organized:${task.id}-->`; const text = `## Wrong\n${line}\n## Right\n`;

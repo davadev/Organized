@@ -2,7 +2,7 @@ import { Menu, TFile } from "obsidian";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type Organized from "./main";
-import { parseTasks, TaskLine } from "./codec";
+import { PLAIN_MARKERS, parseTasks, TaskLine } from "./codec";
 import { report } from "./service";
 
 /** The markers offered on a long press: only the ones that act (see the marker reference in the README), never formatting-only letters. Each has the icon its row shows. */
@@ -10,8 +10,6 @@ export const LONG_PRESS_MARKERS: readonly (readonly [marker: string, label: stri
   [" ", "Open", "circle"], ["x", "Done", "check"], ["/", "In progress", "play"], ["-", "Cancel", "x"], [">", "Forward", "arrow-right"], ["<", "Schedule", "calendar"], ["!", "Priority", "flag"], ["*", "Star", "star"],
   ["a", "Description", "text"], ["s", "Sources", "link"], ["j", "Projects", "folder"], ["r", "Recurring", "repeat"], ["n", "Convert to note", "file-plus"], ["t", "Add time", "timer"], ["+", "Add subtask", "list-plus"], ["B", "Blocked", "hourglass"],
 ];
-/** Marker changes that mean "just tick it": on a plain todo they stay a plain edit, as with the native checkbox, instead of creating a task. */
-const PLAIN_MARKERS = [" ", "x", "-"];
 const HOLD_MS = 500;
 /** How far a finger may drift before the press becomes a scroll. */
 const SLOP = 10;

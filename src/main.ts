@@ -2,7 +2,7 @@ import { Editor, MarkdownView, Platform, Plugin, TFile, TFolder, WorkspaceLeaf }
 import { notify } from "./notice";
 import { Transaction } from "@codemirror/state";
 import { EditorView, ViewUpdate } from "@codemirror/view";
-import { ACTION_MARKERS, BLOCKED_MARKER, duplicateRepeats, parentIds, parseTasks, sameNesting, unclearIds, NOTE_MARKER, NoteSection, PROJECT_MARKER, RECURRING_MARKER, SECTION_MARKERS, SUBTASK_MARKER, TaskLine, TIME_MARKER, writeNoteSection } from "./codec";
+import { ACTION_MARKERS, BLOCKED_MARKER, duplicateRepeats, parentIds, parseTasks, PLAIN_MARKERS, sameNesting, unclearIds, NOTE_MARKER, NoteSection, PROJECT_MARKER, RECURRING_MARKER, SECTION_MARKERS, SUBTASK_MARKER, TaskLine, TIME_MARKER, writeNoteSection } from "./codec";
 import { DEFAULT_SETTINGS, elapsed, localDate, markerOf, object, Settings, Status, Task, WorkSession } from "./model";
 import { settingsFrom } from "./model";
 import { BUDGET_KEYS, BudgetPeriod, projectName, Repository } from "./repository";
@@ -606,7 +606,7 @@ export default class Organized extends Plugin {
     if (!context.line.id && context.line.marker === " " && (!old || !/^\s*(?:[-+*]|\d+[.)]) \[ \]/.test(old.raw) || firstCharacter)) {
       queueMicrotask(() => { if (!this.pickerOpen) void this.pickTask(active.editor, active.file, false, true).catch(report); }); return;
     }
-    if (!context.line.id && context.line.title && ACTION_MARKERS.includes(context.line.marker) && context.line.marker !== old?.marker) {
+    if (!context.line.id && context.line.title && ACTION_MARKERS.includes(context.line.marker) && !PLAIN_MARKERS.includes(context.line.marker.toLowerCase()) && context.line.marker !== old?.marker) {
       queueMicrotask(() => { void this.run(async () => {
         const fresh = await this.service.resolve(context);
         const task = await this.repo.create(fresh.line.title);
