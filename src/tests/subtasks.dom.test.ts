@@ -121,6 +121,12 @@ describe("keeping the lists right when tasks are renamed, deleted and repaired",
     expect(await f.service.deleteTask(f.parent.id)).toBe(true); expect(f.confirm).toHaveBeenLastCalledWith(expect.stringContaining("Its 1 subtask stay as separate tasks."), expect.anything(), expect.anything());
     expect((await f.repo.read(f.b.id)).title).toBe("Sub B");
   });
+  it("takes a subtask turned back into a regular todo off its parent, and says which subtasks stay when a parent is turned back", async () => {
+    const f = await fixture(); await f.service.syncSubtasks(new Map(), new Map([[f.a.id, f.parent.id], [f.b.id, f.parent.id]])); const cleared = vi.fn();
+    expect(await f.service.convertToTodo(f.a.id, "Sub A", cleared)).toBe(true); expect(await f.subtasks(f.parent.id)).toEqual(["[[Sub B]]"]);
+    expect(await f.service.convertToTodo(f.parent.id, "Parent", cleared)).toBe(true); expect(f.confirm).toHaveBeenLastCalledWith(expect.stringContaining("Its 1 subtask stay as separate tasks."), expect.anything(), expect.anything());
+    expect((await f.repo.read(f.b.id)).title).toBe("Sub B");
+  });
   it("repairs the lists of the todos in a note, drops stale links, and says when nothing was wrong", async () => {
     const f = await fixture(); const text = `- [ ] Parent <!--organized:${f.parent.id}-->\n  - [ ] A <!--organized:${f.a.id}-->\n  - [ ] B <!--organized:${f.b.id}-->`; const file: any = await f.add("Daily.md", text);
     await f.repo.update(f.parent.id, t => ({ ...t, subtasks: ["[[Gone]]"] })); Notice.instances.length = 0;

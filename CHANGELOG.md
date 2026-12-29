@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Turn one task back into a regular todo.** Put the cursor on it and run *Convert this task back to a regular todo*. The todo keeps its text and state in every note that shows it, loses the hidden id, and its task note moves to the trash. Deleting the id by hand left the task note behind.
+- **Regular todos stay regular.** Typing any marker (`/`, `<`, `x`…) in a todo that is not linked to a task no longer creates one, putting the marker back no longer opens the picker, and a new checkbox kept as a regular todo is not asked about again when you type its text. On a phone the press-and-hold menu offers such a todo Open, Done, In progress and Cancel.
 - **Notices are no longer cut off on phones.** With the side panel open on Obsidian 1.16, the note covered half of a notice, because a notice with Organized's own styling stays in the page. On phones a notice is now plain text with Obsidian's own Undo button, which Obsidian draws natively above everything. On a computer the smaller line is easier to read in the light theme.
 - **Lists fill the phone's width again.** The task picker, the priority list and the repair list were narrower than the screen and stuck to its left edge on Obsidian 1.16, because Organized set a dialog width on them. They now use Obsidian's own frame, on desktop too, like the command palette.
 - **One repair command instead of five.** *Repair tasks and notes…* lists the repairs with a word on when each helps: subtask links and duplicate recurring lines in the open note, and rebuilding project notes, indenting subtasks and renaming task notes in the whole vault. Their separate commands are gone, so a hotkey or toolbar button set for one of them has to be set again for the new command.

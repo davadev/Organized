@@ -1280,8 +1280,37 @@ export class TaskService {
       await this.edit(occurrence.file, occurrence.text, removeLines(occurrence.text, occurrence.tasks.map(line => line.line)));
     }
     const file = await this.repo.resolve(id, "deleting"); const parent = await this.repo.parentOf(id);
-    await this.repo.trashNote(file);
+    await this.repo.trashNote(file); await this.dropFromParent(parent, file);
+    return true;
+  }
+  /** Takes a task whose note was trashed off its parent's subtask list. */
+  private async dropFromParent(parent: Task | null, file: TFile): Promise<void> {
     if (parent) await this.dropLinks(parent.id, link => link.toLowerCase() === `[[${file.basename.toLowerCase()}]]`);
+  }
+  /**
+   * Turns one task back into a regular todo: every line that shows it keeps its text and marker and loses the hidden comments, and its task note goes to the trash, so
+   * nothing is left behind. A todo whose task note is already gone only loses its id. When a line or the note cannot be changed, the lines already done get their id back.
+   */
+  async convertToTodo(id: string, title: string, onConfirmed: () => void): Promise<boolean> {
+    const task = await this.repo.exists(id) ? await this.repo.read(id) : null; const subtasks = task ? (await this.repo.subtasksOf(task)).length : 0;
+    const kept = subtasks ? ` Its ${plural(subtasks, "subtask")} stay as separate tasks.` : "";
+    const note = task ? ` Its task note, with any description, sources and tracked time, moves to Obsidian's trash.${kept} This cannot be undone from Organized.` : " Its task note is already gone.";
+    if (!(await this.confirm(`Turn “${title}” back into a regular todo? It keeps its text and state in every note that shows it.${note}`, "Convert back to a regular todo", "Convert"))) return false;
+    const changes: Change[] = []; const file = task ? await this.repo.resolve(id, "converting") : null; const parent = await this.repo.parentOf(id); onConfirmed();
+    try {
+      for (const occurrence of await this.repo.occurrences(id)) {
+        const after = occurrence.tasks.reduce((text, line) => replaceTask(text, line, { id: null, repeat: false }), occurrence.text);
+        await this.edit(occurrence.file, occurrence.text, after, changes);
+      }
+      if (file) await this.repo.trashNote(file);
+    } catch (error) {
+      for (const change of changes.reverse()) await this.repo.write(change.file, change.after, change.before);
+      throw error;
+    }
+    if (file) await this.dropFromParent(parent, file);
+    // An older Undo could bring the id back for a task that no longer exists.
+    this.undoChanges = []; this.undoRenames = [];
+    notify("Regular todo again", `“${title}” is no longer a task.${file ? " Its task note is in Obsidian's trash." : ""}`); this.changed();
     return true;
   }
   /** Turns a task into a standalone note and leaves a link in its place: the note is titled after the task and holds its description (then sources and notes), in the chosen folder with the chosen tags and template. The task's other copies are removed and its task note moves to the trash. */
