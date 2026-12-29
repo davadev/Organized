@@ -105,7 +105,7 @@ export class Repository {
     if (hit?.stamp === stamp) return hit.frontmatter;
     const seen = this.dropped; const frontmatter = splitNote(await this.readText(file)).frontmatter; if (seen === this.dropped) this.parsed.set(file.path, { stamp, frontmatter }); return frontmatter;
   }
-  private link(notePath: string, id: string): void { if (this.idOfPath.get(notePath) !== id) this.names = null; this.touched?.add(notePath); Repository.add(this.byId, this.idOfPath, notePath, id); }
+  private link(notePath: string, id: string): void { if (this.idOfPath.get(notePath) !== id) this.names = null; this.touched?.add(notePath); this.trashed.delete(id); Repository.add(this.byId, this.idOfPath, notePath, id); }
   private unlink(notePath: string): void { this.names = null; this.forget(notePath); this.touched?.add(notePath); Repository.remove(this.byId, this.idOfPath, notePath); }
   /** The id a note claims: its frontmatter `id` when that is a valid id, otherwise its file name (an invalid note then fails `taskFrom`, as before). */
   idOf(file: TFile, frontmatter: Record<string, unknown>): string { return validId(frontmatter.id) ? frontmatter.id : file.basename; }
@@ -190,7 +190,19 @@ export class Repository {
     const file = await this.app.vault.createBinary(await this.app.fileManager.getAvailablePathForAttachment(name, source), data);
     const link = this.app.fileManager.generateMarkdownLink(file, source); return link.startsWith("!") ? link : `!${link}`;
   }
-  async trashNote(file: TFile): Promise<void> { await this.app.fileManager.trashFile(file); this.forgetPath(file.path); }
+  async trashNote(file: TFile): Promise<void> {
+    const id = this.idOfPath.get(file.path); await this.app.fileManager.trashFile(file); this.forgetPath(file.path); if (id !== undefined) this.trashed.add(id);
+  }
+  /** Tasks whose note was moved to the trash in this session: an Undo must not bring their todos back. */
+  private trashed = new Set<string>();
+  /** Whether going from `after` back to `before` would bring back a todo of a task that is in the trash. */
+  revivesTrashed(before: string, after: string): boolean { return [...this.trashed].some(id => before.includes(`<!--organized:${id}-->`) && !after.includes(`<!--organized:${id}-->`)); }
+  /** A task note that holds this id but whose properties cannot be read, so the task looks missing; null when there is none. */
+  async unreadable(id: string): Promise<TFile | null> {
+    const files = this.app.vault.getMarkdownFiles().filter(file => this.isTaskRecord(file.path));
+    const found = await inBatches(files, async file => file.basename === id || new RegExp(`^id:[ \\t]*["']?${id}["']?[ \\t]*\\r?$`, "m").test(await this.readText(file)));
+    return files.find((_file, i) => found[i]) ?? null;
+  }
   /** Every existing note that claims the id (more than one means a copy: the id is then ambiguous). Falls back to the id-named note for a lookup made before the first index. */
   private claimants(id: string): TFile[] {
     const indexed = [...(this.byId.get(id) ?? [])].flatMap(p => { const file = this.file(p); return file ? [file] : []; });

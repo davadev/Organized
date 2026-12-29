@@ -248,8 +248,7 @@ export function childBase(raw: string, unit: string): string {
 export function insertUnder(text: string, parentId: string, line: string, unit = "\t"): string | null {
   const parents = parseTasks(text).filter(t => t.id === parentId); if (parents.length !== 1) return null;
   const newline = text.includes("\r\n") ? "\r\n" : "\n"; const lines = text.split(/\r?\n/); const own = lines[parents[0].line];
-  let end = parents[0].line + 1; while (end < lines.length && lines[end].trim() && indentation(lines[end]) > indentation(own)) end++;
-  lines.splice(end, 0, `${childBase(own, unit)}${line}`); return lines.join(newline);
+  lines.splice(blockEnd(lines, parents[0].line), 0, `${childBase(own, unit)}${line}`); return lines.join(newline);
 }
 /**
  * Zero-based lines of extra copies of the task `id` in one note: the ones that read exactly like the kept copy (the marker aside) and hold nothing nested. This is what a sync merge of two devices' edits leaves behind.
@@ -262,13 +261,15 @@ export function identicalCopies(text: string, id: string, keep?: number): number
 }
 /** Where a todo's block (the todo and everything nested under it) ends, as a line index. */
 function blockEnd(lines: string[], line: number): number {
-  let end = line + 1; while (end < lines.length && lines[end].trim() && indentation(lines[end]) > indentation(lines[line])) end++;
+  // A blank line between two items of a list does not end it: what follows indented deeper is still nested.
+  let end = line + 1;
+  for (let i = end; i < lines.length; i++) { if (!lines[i].trim()) continue; if (indentation(lines[i]) <= indentation(lines[line])) break; end = i + 1; }
   return end;
 }
 /** Gives a block of lines a new base indentation: the whitespace of its first line is swapped for `base`, so everything nested keeps its relative depth. */
 function rebase(block: string[], base: string): string[] {
-  const old = /^\s*/.exec(block[0])![0];
-  return block.map(row => row.startsWith(old) ? base + row.slice(old.length) : base + row.trimStart());
+  const old = /^\s*/.exec(block.find(row => row.trim())!)![0];
+  return block.map(row => !row.trim() ? row : row.startsWith(old) ? base + row.slice(old.length) : base + row.trimStart());
 }
 /**
  * Moves the todo `childId` (with everything nested under it) to be the last subtask of the todo `parentId`, indented one `unit` in (what Obsidian's own Tab key

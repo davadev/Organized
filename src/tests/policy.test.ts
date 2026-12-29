@@ -24,7 +24,8 @@ describe('release and privacy wiring', () => {
     expect(verdict(bot, github)).toBe(0); expect(verdict(actions, github)).toBe(0); expect(verdict(['github-actions[bot]', 'someone@example.com'], github)).toBe(1); expect(verdict(actions, actions)).toBe(1); expect(verdict(owner, github)).toBe(0); expect(verdict(['Dany', owner[1]], owner)).toBe(0);
     expect(verdict(['dependabot[bot]', 'someone@example.com'], github)).toBe(1); expect(verdict(['Someone', bot[1]], github)).toBe(1);
     expect(verdict(bot, bot)).toBe(1); expect(verdict(['Someone', 'someone@example.com'], github)).toBe(1); expect(verdict(owner, ['GitHub', 'someone@example.com'])).toBe(1);
-  });
+  // Starts dozens of git processes: on a busy machine that takes longer than the default five seconds.
+  }, 30000);
   it('pins workflow actions and separates real-browser checks from tag publication', () => {
     const ci = text('.github/workflows/ci.yml'); const release = text('.github/workflows/release.yml');
     for (const workflow of [ci, release]) {

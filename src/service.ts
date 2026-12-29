@@ -15,7 +15,8 @@ import { freePath, noteName, readableName } from "./names";
 import { keepsNote, losesNote, normalizeRetire, planNames, plural, selectTasks, stripOrganized, type RetireOptions, type RetireScan } from "./retire";
 
 export interface Change { file: TFile; before: string; after: string }
-export interface Context { file: TFile; line: TaskLine }
+/** A todo in a note. `was` is the marker it showed before a marker that only opens something (`!`, `t`…) was typed over it, when that is known. */
+export interface Context { file: TFile; line: TaskLine; was?: string }
 /** A scheduled day as the Schedule dialog leaves it: the day, its blocks, and the day it was before when the person moved it. Blocks that have begun are kept whatever the draft says. */
 export interface DraftDay { date: string; blocks: WorkSession[]; from?: string; restore?: boolean }
 /** Adds nested lines under one todo, indented to sit inside its list item. */
@@ -46,16 +47,17 @@ export class TaskService {
   async undo(changes = this.undoChanges, renames = this.undoRenames): Promise<void> {
     await this.repo.serial(async () => {
       if (!changes.length && !renames.length) { notify("Nothing changed", "No change is left to take back."); return; }
-      const failures: string[] = [];
+      const failures: string[] = []; const gone: string[] = [];
       // Emptied first: a second tap on Undo finds nothing left to do.
       for (const c of changes.splice(0).reverse()) {
+        if (this.repo.revivesTrashed(c.before, c.after)) { gone.push(c.file.path); continue; }
         try { await this.repo.write(c.file, c.after, c.before); } catch { failures.push(c.file.path); }
       }
       for (const rename of renames.splice(0).reverse()) {
         try { await this.repo.renameNote(rename.file, rename.from); } catch { failures.push(rename.from); }
       }
       this.changed();
-      if (failures.length) notify("Not everything was undone", `Undo preserved concurrent edits in: ${failures.join(", ")}`); else notify("Changes undone", "Created notes are preserved.");
+      if (failures.length || gone.length) notify("Not everything was undone", [...(failures.length ? [`Undo preserved concurrent edits in: ${failures.join(", ")}`] : []), ...(gone.length ? [`A task is no longer there, so its todo was not brought back in: ${gone.join(", ")}`] : [])].join(". ")); else notify("Changes undone", "Created notes are preserved.");
     });
   }
   summarize(changes: Change[], title: string, detail = "", renames: { file: TFile; from: string }[] = []): void {
@@ -84,6 +86,12 @@ export class TaskService {
     await this.syncSubtasks(parentIds(text), parentIds(written));
     this.changed(); return { file: context.file, line: fresh };
   }
+  /** What a line says by itself, which its task cannot tell: it moved to another day (`>`, `<`), or this day of a recurring task is done or canceled. Null when it only shows the task's status. */
+  lineMarker(context: Context, task: Task): string | null {
+    const was = context.was; return was !== undefined && ([">", "<"].includes(was) || (task.recurring && ["x", "X", "-"].includes(was))) ? was : null;
+  }
+  /** Takes a marker that only opens something off a todo and gives it its own marker back. */
+  async restore(context: Context, task: Task): Promise<void> { await this.clean(context, this.lineMarker(context, task) ?? markerOf(task)); }
   async clean(context: Context, marker = " "): Promise<void> {
     const { text, line } = await this.resolve(context); await this.edit(context.file, text, replaceTask(text, line, { marker }));
   }
@@ -343,7 +351,7 @@ export class TaskService {
   async status(id: string, status: Status, context?: Context, blocked?: BlockedSetup): Promise<void> {
     const before = await this.repo.read(id);
     if (status === "blocked" && before.recurring) {
-      if (context) await this.clean(context, markerOf(before)).catch(() => undefined);
+      if (context) await this.restore(context, before).catch(() => undefined);
       throw new Error(`“${before.title}” repeats on its own, so it cannot be blocked.`);
     }
     // A task on two lines of one note (a todo copied and pasted) does not change: which line is meant is unclear. The todo that was ticked gets its marker back.
@@ -353,7 +361,7 @@ export class TaskService {
     if (await this.removeIdenticalCopies(before, found.filter(counts), context)) found = await this.repo.occurrences(id);
     const twice = found.find(counts);
     if (twice) {
-      if (context) await this.clean(context, markerOf(before)).catch(() => undefined);
+      if (context) await this.restore(context, before).catch(() => undefined);
       throw new Error(`“${before.title}” is on ${twice.tasks.length} lines in ${twice.file.path}. Delete one copy, then change its status again.`);
     }
     await this.applyStatus(id, status, context, undefined, status === "blocked" ? t => this.blockedBy(t, blocked) : undefined);
@@ -528,7 +536,7 @@ export class TaskService {
   }
   async priority(context: Context, priority: Priority): Promise<void> {
     const { line } = await this.resolve(context); if (!line.id) throw new Error("Attach the task first.");
-    const task = await this.repo.update(line.id, t => ({ ...t, priority })); await this.clean(context, markerOf(task));
+    const task = await this.repo.update(line.id, t => ({ ...t, priority })); await this.restore(context, task);
     await this.resort(context.file, task); this.changed();
   }
   /** Sets a priority from outside the note (the side panel): the task note changes, and so does the order of its list in the note, as with the editor's `!` marker. */
@@ -1290,21 +1298,27 @@ export class TaskService {
   /**
    * Turns one task back into a regular todo: every line that shows it keeps its text and marker and loses the hidden comments, and its task note goes to the trash, so
    * nothing is left behind. A todo whose task note is already gone only loses its id. When a line or the note cannot be changed, the lines already done get their id back.
+   * `from` is the note it was asked in, which may be another task's note.
    */
-  async convertToTodo(id: string, title: string, onConfirmed: () => void): Promise<boolean> {
+  async convertToTodo(id: string, title: string, from: TFile, onConfirmed: () => void): Promise<boolean> {
     const task = await this.repo.exists(id) ? await this.repo.read(id) : null; const subtasks = task ? (await this.repo.subtasksOf(task)).length : 0;
+    const damaged = task ? null : await this.repo.unreadable(id); if (damaged) throw new Error(`The task note ${damaged.path} cannot be read. Repair its properties or delete it, then try again.`);
     const kept = subtasks ? ` Its ${plural(subtasks, "subtask")} stay as separate tasks.` : "";
     const note = task ? ` Its task note, with any description, sources and tracked time, moves to Obsidian's trash.${kept} This cannot be undone from Organized.` : " Its task note is already gone.";
     if (!(await this.confirm(`Turn “${title}” back into a regular todo? It keeps its text and state in every note that shows it.${note}`, "Convert back to a regular todo", "Convert"))) return false;
     const changes: Change[] = []; const file = task ? await this.repo.resolve(id, "converting") : null; const parent = await this.repo.parentOf(id); onConfirmed();
     try {
-      for (const occurrence of await this.repo.occurrences(id)) {
+      const occurrences = await this.repo.occurrences(id);
+      if (this.repo.isTaskRecord(from.path) && from !== file) { const text = await this.repo.readText(from); occurrences.push({ file: from, text, tasks: parseTasks(text).filter(t => t.id === id) }); }
+      for (const occurrence of occurrences) {
         const after = occurrence.tasks.reduce((text, line) => replaceTask(text, line, { id: null, repeat: false }), occurrence.text);
         await this.edit(occurrence.file, occurrence.text, after, changes);
       }
       if (file) await this.repo.trashNote(file);
     } catch (error) {
-      for (const change of changes.reverse()) await this.repo.write(change.file, change.after, change.before);
+      const left: string[] = [];
+      for (const change of changes.reverse()) { try { await this.repo.write(change.file, change.after, change.before); } catch { left.push(change.file.path); } }
+      if (left.length) notify("Not everything was put back", `The todo in ${left.join(", ")} changed meanwhile and stays a regular one. Link it again with Attach/create task.`);
       throw error;
     }
     if (file) await this.dropFromParent(parent, file);

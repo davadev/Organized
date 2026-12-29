@@ -40,6 +40,8 @@ export class OrganizedInspectorView extends ItemView {
   module = "";
   editingModule = "";
   editingTitle = false;
+  /** A title typed but not saved yet, so a redraw of the panel does not lose it. */
+  private titleDraft: { id: string; text: string } | null = null;
   referencesOpen = false;
   private renderId = 0;
   /** A redraw was left out because a field of the panel had the focus; it is made up for once the field is left. */
@@ -193,7 +195,9 @@ export class OrganizedInspectorView extends ItemView {
       const past = active && !today && task.scheduled < localDate(); const more = task.scheduled_dates.length > 1 ? ` +${task.scheduled_dates.length - 1}` : "";
       show(past ? "past" : "date", past ? "calendar-x" : "calendar", `${past ? "Was scheduled for" : "Scheduled for"} ${task.scheduled}${more}`, this.owner.settings.showScheduledDate ? `${task.scheduled}${more}` : "");
     } else if (active && !task.recurring) {
+      const block = task.planned_sessions.filter(b => Date.parse(b.end) > Date.now()).map(b => localDate(new Date(b.start))).sort()[0];
       if (today) show("today", "calendar-check", "In today's note, no date set", "Today");
+      else if (block) show("date", "calendar", `Time planned on ${block}`, this.owner.settings.showScheduledDate ? block : "");
       else show("none", "calendar-off", "No date, no repeat and not in today's note", "No date");
     }
   }
@@ -395,10 +399,12 @@ export class OrganizedInspectorView extends ItemView {
   private inlineEditor(host: HTMLElement, id: string, section: NoteSection, text: string): void {
     const field = host.createEl("textarea", { cls: "organized-inline-editor", attr: { "aria-label": section, placeholder: `Add ${section.toLowerCase()}…` } }); field.value = text;
     // Edits save themselves: shortly after typing stops and again when the field loses focus.
-    let saved = text; let timer = 0; let pending: Promise<unknown> = Promise.resolve();
+    let saved: string | null = text; let timer = 0; let pending: Promise<unknown> = Promise.resolve();
     const save = (): Promise<unknown> => {
       window.clearTimeout(timer); if (field.value === saved) return pending;
-      const value = saved = field.value; pending = pending.then(() => this.owner.run(() => this.owner.saveModule(id, section, value))); return pending;
+      const value = saved = field.value;
+      // A save that failed is not saved: leaving the field tries again, and text that still cannot be saved stays on screen.
+      pending = pending.then(async () => { let done = false; await this.owner.run(async () => { await this.owner.saveModule(id, section, value); done = true; }); if (!done && saved === value) saved = null; }); return pending;
     };
     field.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void save(); }, 800); });
     // A text field takes only text from the clipboard, so a picture is saved as an attachment and its embed goes in at the cursor, as in a note.
@@ -414,7 +420,7 @@ export class OrganizedInspectorView extends ItemView {
     });
     field.addEventListener("keydown", event => { if (event.key === "Escape") field.blur(); });
     // Leaving the field while a picture is still being saved waits for it, so its embed is not lost.
-    field.addEventListener("blur", () => { this.editingModule = ""; void pasting.then(save).then(() => this.render()).catch(report); });
+    field.addEventListener("blur", () => { this.editingModule = ""; void pasting.then(save).then(() => saved === null ? undefined : this.render()).catch(report); });
     field.focus(); field.setSelectionRange(text.length, text.length); field.scrollIntoView({ block: "nearest" });
   }
   async calendar(host: HTMLElement, generation: number): Promise<void> {
@@ -679,7 +685,8 @@ export class OrganizedInspectorView extends ItemView {
     if (parent) { const part = this.button(hero.createDiv({ cls: "organized-part-of" }), `Part of ${parent.title}`, () => this.openTask(parent)); part.setAttribute("aria-label", `Open parent task ${parent.title}`); }
     const header = hero.createDiv({ cls: "organized-task-header" });
     if (this.editingTitle) {
-      const input = header.createEl("input", { cls: "organized-title-input", type: "text", attr: { "aria-label": "Task title" } }); input.value = task.title;
+      const input = header.createEl("input", { cls: "organized-title-input", type: "text", attr: { "aria-label": "Task title" } }); input.value = this.titleDraft?.id === id ? this.titleDraft.text : task.title;
+      input.addEventListener("input", () => { this.titleDraft = { id, text: input.value }; });
       const actions = header.createDiv({ cls: "organized-title-actions" });
       const save = this.button(actions, "Save", () => { input.blur(); this.editingTitle = false; return this.owner.run(() => this.owner.service.title(id, input.value)); }); save.addClass("organized-save");
       const cancel = this.button(actions, "Cancel", () => { input.blur(); this.editingTitle = false; return this.render(); });
@@ -688,7 +695,7 @@ export class OrganizedInspectorView extends ItemView {
     } else {
       const title = header.createDiv({ cls: "organized-task-title", attr: { role: "heading", "aria-level": "2" } });
        void renderMarkdownLinks(this.app, task.title, title, this.owner.repo.sourcePath(id), this.markdown).catch(report);
-      this.iconButton(header, "Edit title", "pencil", () => { this.editingTitle = true; return this.render(); });
+      this.iconButton(header, "Edit title", "pencil", () => { this.editingTitle = true; this.titleDraft = null; return this.render(); });
     }
     const star = this.iconButton(header, "Favorite", "star", () => this.owner.run(async () => { await this.owner.repo.update(id, t => ({ ...t, starred: !t.starred })); this.owner.refresh(); })); star.setAttribute("aria-pressed", String(task.starred));
     const toolbar = hero.createDiv({ cls: "organized-task-toolbar" });
