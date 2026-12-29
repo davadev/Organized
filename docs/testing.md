@@ -17,7 +17,7 @@ Browser CI uses supported Ubuntu 24.04: Playwright 1.58.2 cannot install its sys
 1. Install the tagged assets via BRAT, or copy the three assets into `.obsidian/plugins/organized/`. Restart.
 2. Confirm startup and ordinary navigation do not create/mutate notes.
 3. Set matching daily-note folder/format; understand the default-on auto-forward toggle before opening today's note.
-4. Type `- [ ] `, search/create/cancel in the native picker; choose **Keep as regular todo** and confirm the checkbox remains unlinked. Test task titles containing `[[wikilinks]]` and `[Markdown links](https://example.com)` in the picker and inspector, and verify clicking a link does not select the task card. Paste a block and verify no picker appears. Test stale-context cancellation.
+4. Type `- [ ] `, search/create/cancel in the native picker; choose **Keep as regular todo** and confirm the checkbox remains unlinked and typing its text does not ask again. Test task titles containing `[[wikilinks]]` and `[Markdown links](https://example.com)` in the picker and inspector, and verify clicking a link does not select the task card. Paste a block and verify no picker appears. Test stale-context cancellation.
 5. Try all planned markers, independent timers, recurrence, project links, scheduling/rescheduling, historical propagation and undo after a concurrent edit.
 6. Verify properties in Reading and Live Preview, including a task at the very end of a note without a trailing newline; toggle **Show scheduled date link** off and confirm date links disappear globally. Verify untouched source, dark/light themes and RTL.
    Confirm IDs stay hidden on the active Live Preview line but remain visible in source mode. Edit the title and Description inline, confirm Save stays above the field with the mobile keyboard open, and verify a legacy `## Information` note reads as Description and migrates when saved. Convert ordinary unchecked todos from the command palette and confirm linked, completed, in-progress and empty items are untouched. Scroll/edit the sidebar without losing the task, cancel a **Delete task** confirmation, then confirm one on a disposable task and check the canonical note reaches trash and linked occurrences disappear.
@@ -81,8 +81,8 @@ In Live Preview and source mode on desktop, bind a key to **Edit checkbox marker
 - Command *Carry left-behind tasks to today* (main device): unfinished tasks whose latest todo sits in an earlier daily note and that are not in today's or a later note come to today, with one Undo. Recurring, done, canceled, blocked and converted tasks and tasks scheduled for a later day are left alone. A ticked, canceled or blocked todo whose task is still open, and a todo whose task note is missing, are named in the notice instead of moved. Meant for checking that the automatic carry-forward missed nothing; it is not documented for users.
 
 ## Blocked status (manual)
-- Type `[-]` and `[x]` on a plain todo: it is canceled or ticked and stays a plain todo (no task note, no picker); `[<]` on a plain todo still creates a task.
-- Type `[B]` on a linked todo and on a plain todo: the dialog opens with the task's remembered choice or the settings' defaults; Escape puts the old marker back. A recurring task shows a notice instead.
+- On a plain todo type `[/]`, `[<]`, `[!]`, `[x]`, `[-]` and back to `[ ]`, both over the old marker and after erasing it: it stays a plain todo (no task note, no picker, no dialog).
+- Type `[B]` on a linked todo: the dialog opens with the task's remembered choice or the settings' defaults; Escape puts the old marker back. A recurring task shows a notice instead.
 - With a due date of today (edit `blocked_next`), open or create a daily note: reminder mode writes `[B]` and keeps the task blocked; open mode writes `[ ]` and clears the block.
 - Hourglass icon and orange colour in the panel (status select, list card, hero) in light and dark themes, on phone width too.
 
@@ -95,10 +95,10 @@ Automated tests cover the logic with synthetic touch events; only a device shows
 - Tick three linked todos as fast as you can: all three are done in the side panel. Tap the checkbox of a todo that is in progress `[/]`: it becomes `[ ]` and the task is open in the panel; with its timer running, the timer stops and a notice says so. With the same note open in two panes on desktop, tick in one: nothing happens twice.
 - Select a linked todo in Live Preview from its checkbox to the end of its title (handles on iPhone, a drag on desktop), copy it, paste it under another heading and delete the original: it is still the same task in the side panel. Cut and paste does the same in one step. Selecting a word of the title and copying it copies only that word.
 - Copy a linked todo and paste it in the same note without deleting the original: a notice names the task. Tick either copy: it is unticked again and a notice names the note and asks to delete one copy; the task is unchanged in the side panel. Delete one copy and tick again: the task is done.
-- On a plain (unlinked) todo, **Done** and **Cancel** only change the character; **Schedule** creates and links a task, as typing does.
+- A plain (unlinked) todo offers only Open, Done, In progress and Cancel; each only changes the character.
 - The rows have icons and the current marker is ticked; choosing it does nothing. Android vibrates briefly when the menu opens.
-- Repeat in Reading view: **Done** on a linked todo completes the task, **Schedule** opens the date dialog; a plain todo only offers Open, Done and Cancel.
-- Choose **Add subtask** on a linked todo in Live Preview: an empty indented todo appears under it (below its existing subtasks), the task picker opens for it, and the parent keeps its status. On a plain todo it links the task first. Reading view does not list it. Typing `+` in a checkbox on desktop does the same.
+- Repeat in Reading view: **Done** on a linked todo completes the task, **Schedule** opens the date dialog; a plain todo only offers Open, Done, In progress and Cancel.
+- Choose **Add subtask** on a linked todo in Live Preview: an empty indented todo appears under it (below its existing subtasks), the task picker opens for it, and the parent keeps its status. A plain todo does not offer it. Reading view does not list it. Typing `+` in a checkbox on desktop does the same.
 - Settings → Organized → Task behavior → *Long-press marker menu* off: no menu in either view.
 - A note outside the daily-note folder, and desktop, show no menu.
 

@@ -24,9 +24,6 @@ export const TIME_MARKER = "t";
 export const SUBTASK_MARKER = "+";
 /** Blocks the task: it waits, and resurfaces in a daily note after a few days. */
 export const BLOCKED_MARKER = "B";
-/** Markers that only tick, reopen or cancel: on a plain todo they stay a plain edit (typed, clicked or picked from the long-press menu) instead of creating a task. */
-export const PLAIN_MARKERS: readonly string[] = [" ", "x", "-"];
-export const ACTION_MARKERS = `<>/!xX-*${Object.keys(SECTION_MARKERS).join("")}${PROJECT_MARKER}${RECURRING_MARKER}${NOTE_MARKER}${TIME_MARKER}${SUBTASK_MARKER}${BLOCKED_MARKER}`;
 /**
  * Task note body: the description is the text itself and `## Sources` is the only heading Organized writes, so the note reads
  * naturally without the plugin. Older notes used `## Description`, `## Notes` (and `## Idea`/`## Question`) headings; they are

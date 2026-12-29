@@ -42,6 +42,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       { title: "An icon for every command", text: "Put Organized commands on your phone's navigation bar or editor toolbar (Settings → Interface) and tell them apart by their icons. The panel and its ribbon button now show a ticked list, so they no longer look like the daily note's calendar." },
       { title: "Notices you can read at a glance", text: "Every notice now has a short bold title that says what happened and a smaller line that explains it. When unfinished tasks come along to today, it says how many and names the first ones. On a phone, notices use Obsidian's own style." },
       { title: "Closing a dialog leaves the todo as it was", text: "Close Priority, Add time or Make a standalone note without choosing and the checkbox goes back to what it was. A task in progress also stays in progress when you set its projects or priority from the checkbox." },
+      { title: "Regular todos stay regular", text: "Typing a marker such as `/` or `x` in a todo you kept regular no longer turns it into a task or asks about one. To make it a task, put the cursor on it and run the command Attach/create task." },
       { title: "Ready for Obsidian 1.16 on phones", text: "Obsidian's new phone interface can show the side panel separately from your note. The keyboard still makes way for the panel, and the project picker still fits above it." },
     ],
   },
