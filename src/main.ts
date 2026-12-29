@@ -81,6 +81,7 @@ export default class Organized extends Plugin {
       this.addCommand({ id: "duplicate-task", icon: "copy-plus", name: "Duplicate as new task", editorCallback: (editor, view) => { if (view.file) void this.pickTask(editor, view.file, true).catch(report); } });
       this.addCommand({ id: "convert-todos", icon: "copy-check", name: "Convert unchecked todos to tasks", editorCallback: (_editor, view) => { if (view.file) void this.convertTodos(view.file).catch(report); } });
       this.addCommand({ id: "unlink-note-tasks", icon: "unlink", name: "Convert tasks in this note back to todos", editorCallback: (_editor, view) => { if (view.file) void this.run(() => this.service.unlinkTasks([view.file!], "this note")).catch(report); } });
+      this.addCommand({ id: "unlink-task", icon: "undo-2", name: "Convert this task back to a regular todo", editorCallback: (editor, view) => { if (view.file) void this.convertToTodo(editor, view.file).catch(report); } });
       this.addCommand({ id: "add-subtask", icon: "corner-down-right", name: "Add subtask", editorCallback: (editor, view) => { if (view.file) void this.addSubtask(editor, view.file).catch(report); } });
       this.addCommand({ id: "repair", icon: "wrench", name: "Repair tasks and notes…", callback: () => { new RepairPicker(this.app, this.repairs()).open(); } });
       this.addCommand({ id: "add-recurring-today", icon: "repeat", name: "Add missing recurring and scheduled tasks to this daily note", callback: () => { void this.addMissingRecurring(); } });
@@ -462,13 +463,22 @@ export default class Organized extends Plugin {
   async deleteTask(id: string): Promise<void> {
     let removed = false;
     await this.run(async () => {
-      removed = await this.service.deleteTask(id, () => {
-        if (this.selectedTaskId === id) this.selectedTaskId = null;
-        if (this.context?.line.id === id) this.context = null;
-      });
+      removed = await this.service.deleteTask(id, () => this.forgetTask(id));
     });
     if (!removed) return;
     this.eachView(view => { view.tab = "Projects"; view.module = ""; view.editingModule = ""; view.editingTitle = false; });
+    this.refresh();
+  }
+  /** The panel lets go of a task that is about to go away. */
+  private forgetTask(id: string): void {
+    if (this.selectedTaskId === id) this.selectedTaskId = null;
+    if (this.context?.line.id === id) this.context = null;
+  }
+  private async convertToTodo(editor: Editor, file: TFile): Promise<void> {
+    const line = this.current(editor, file)?.line; const id = line?.id; if (!id) throw new Error("Put the cursor on a todo that is linked to a task.");
+    await this.run(async () => {
+      if (await this.service.convertToTodo(id, line.title, () => this.forgetTask(id))) this.eachView(view => { view.module = ""; view.editingModule = ""; view.editingTitle = false; });
+    });
     this.refresh();
   }
   async pickTask(editor: Editor, file: TFile, duplicate = false, allowTodo = false): Promise<void> {

@@ -92,7 +92,7 @@ describe('plugin lifecycle and user-only editor actions', () => {
   });
   it('registers capabilities only, defers vault-create handling and cleans durable crash state', async () => {
     const { h, plugin, stub } = await loaded();
-    expect(stub.commands).toHaveLength(17); const icons = stub.commands.map((c: any) => c.icon); expect(icons.every(Boolean)).toBe(true); expect(new Set(icons).size).toBe(17); expect(icons.some((icon: string) => icon.includes('calendar'))).toBe(false); expect(icons[0]).toBe('list-todo'); expect(stub.ribbon[0].icon).toBe('list-todo'); expect(stub.extensions).toHaveLength(1); expect(stub.processors).toHaveLength(1); expect(stub.settingTabs).toHaveLength(1); expect(stub.views.has(VIEW_TYPE)).toBe(true); expect(h.raw.vault.read).not.toHaveBeenCalled(); expect(h.raw.vault.create).not.toHaveBeenCalled(); expect(h.events.create).toBeUndefined();
+    expect(stub.commands).toHaveLength(18); const icons = stub.commands.map((c: any) => c.icon); expect(icons.every(Boolean)).toBe(true); expect(new Set(icons).size).toBe(18); expect(icons.some((icon: string) => icon.includes('calendar'))).toBe(false); expect(icons[0]).toBe('list-todo'); expect(stub.ribbon[0].icon).toBe('list-todo'); expect(stub.extensions).toHaveLength(1); expect(stub.processors).toHaveLength(1); expect(stub.settingTabs).toHaveLength(1); expect(stub.views.has(VIEW_TYPE)).toBe(true); expect(h.raw.vault.read).not.toHaveBeenCalled(); expect(h.raw.vault.create).not.toHaveBeenCalled(); expect(h.events.create).toBeUndefined();
     const factory = stub.views.get(VIEW_TYPE); expect(factory({ app: h.app })).toBeInstanceOf(OrganizedInspectorView);
     h.layout[0](); expect(h.events.create).toHaveLength(1);
     const created = vi.spyOn(plugin.service, 'onDailyCreated').mockResolvedValue(); const index = vi.spyOn(plugin.repo, 'noteChanged').mockResolvedValue(); const reconcile = vi.spyOn(plugin.service, 'reconcile').mockResolvedValue(); const refresh = vi.spyOn(plugin, 'refresh').mockImplementation(() => undefined);
@@ -158,6 +158,15 @@ describe('plugin lifecycle and user-only editor actions', () => {
     plugin.context = { file: { path: 'Note.md' } as any, line: parseTasks(`- [ ] Keep <!--organized:${keep.id}-->`)[0] };
     await plugin.deleteTask(other.id); expect(plugin.selectedTaskId).toBe(keep.id); expect(plugin.context?.line.id).toBe(keep.id);
     await plugin.deleteTask('missing1');
+  });
+  it('the command turns the task under the cursor back into a regular todo, and refuses a todo that is not a task', async () => {
+    const { h, plugin, stub } = await loaded(); h.layout[0](); const task = await plugin.repo.create('Oops'); const text = `- [/] Oops <!--organized:${task.id}-->\n- [ ] Plain`; const file: any = await h.add('Note.md', text); const editor = h.setActive(file, text);
+    const view = new OrganizedInspectorView({ app: h.app } as any, plugin); view.module = 'Description'; h.raw.workspace.getLeavesOfType.mockReturnValue([{ view }]); plugin.selectedTaskId = task.id;
+    const command = stub.commands.find((c: any) => c.id === 'unlink-task'); const confirm = vi.spyOn(plugin, 'confirm').mockResolvedValue(false); const pick = vi.spyOn(plugin, 'pickTask');
+    command.editorCallback(editor, {}); editor.setCursor({ line: 1, ch: 3 }); command.editorCallback(editor, { file }); await flush(); expect(confirm).not.toHaveBeenCalled(); expect(Notice.instances.at(-1)?.text).toContain('linked to a task');
+    editor.setCursor({ line: 0, ch: 3 }); command.editorCallback(editor, { file }); await flush(); expect(confirm).toHaveBeenCalledOnce(); expect(view.module).toBe('Description'); expect(editor.getValue()).toBe(text);
+    confirm.mockResolvedValue(true); command.editorCallback(editor, { file }); await flush(); await flush();
+    expect(editor.getValue()).toBe('- [/] Oops\n- [ ] Plain'); expect(await plugin.repo.list()).toHaveLength(0); expect(plugin.selectedTaskId).toBeNull(); expect(view.module).toBe(''); expect(pick).not.toHaveBeenCalled();
   });
   it('picker cancel writes nothing, explicit choices attach, stale context creates no record, duplicate has a new ID', async () => {
     const { h, plugin } = await loaded(); const file: any = await h.add('Note.md', '- [ ] Draft'); const editor = h.setActive(file);
