@@ -48,8 +48,8 @@ export default class Organized extends Plugin {
   /** The colour last seen on each project note. */
   private projectColors = new Map<string, string>();
   private pickerOpen = false;
-  /** A line of a note known to hold a plain todo (kept as one in the picker, or with its marker just erased), as it reads now; see `wasPlain`. */
-  private plainLine: { path: string; line: number; text: string } | null = null;
+  /** A todo that does not read as a complete one for a moment (its marker erased, its title cleared), or a blank one the person did not link in the picker; see `todoBefore`. */
+  private halfTyped: { path: string; line: number; text: string; plain: boolean; marker?: string } | null = null;
   private settingsRaw: Record<string, unknown> = {};
   private saveTail: Promise<unknown> = Promise.resolve();
   private loaded = false;
@@ -133,7 +133,8 @@ export default class Organized extends Plugin {
         const main = this.app.workspace.containerEl.doc;
         this.registerDomEvent(main, "visibilitychange", () => { if (!main.hidden) { this.planningTick(); this.newDay(); this.refreshAfterMidnight(); } });
         const watchPresses = (doc: Document) => this.registerDomEvent(doc, "pointerdown", event => { if ((event.target as Partial<Element> | null)?.matches?.("input.task-list-item-checkbox")) this.checkboxPressedAt = Date.now(); }, true);
-        watchPresses(main); this.registerEvent(this.app.workspace.on("window-open", popout => { watchPresses(popout.doc); }));
+        const docs = new Set([main]); this.app.workspace.iterateAllLeaves(leaf => { docs.add(leaf.view.containerEl.doc); }); for (const doc of docs) watchPresses(doc);
+        this.registerEvent(this.app.workspace.on("window-open", popout => { watchPresses(popout.doc); }));
       });
       this.registerInterval(window.setTimeout(() => { void writeCrashState(adapter, crashPath, DEFAULT_CRASH_STATE); }, 30000));
     } catch (error) { report(error); throw error; }
@@ -476,9 +477,13 @@ export default class Organized extends Plugin {
   }
   private async convertToTodo(editor: Editor, file: TFile): Promise<void> {
     const line = this.current(editor, file)?.line; const id = line?.id; if (!id) throw new Error("Put the cursor on a todo that is linked to a task.");
+    // A title typed a moment ago is in the todo already; renaming the task as well would only fail once the task is gone.
+    window.clearTimeout(this.titleTimers.get(id)); const renaming = this.titleTimers.delete(id); let converted = false;
     await this.run(async () => {
-      if (await this.service.convertToTodo(id, line.title, () => this.forgetTask(id))) this.eachView(view => { view.module = ""; view.editingModule = ""; view.editingTitle = false; });
+      converted = await this.service.convertToTodo(id, line.title, file, () => this.forgetTask(id));
+      if (converted) this.eachView(view => { view.module = ""; view.editingModule = ""; view.editingTitle = false; });
     });
+    if (renaming && !converted) await this.syncEditedTitle(file, id);
     this.refresh();
   }
   async pickTask(editor: Editor, file: TFile, duplicate = false, allowTodo = false): Promise<void> {
@@ -490,7 +495,7 @@ export default class Organized extends Plugin {
     // Finished tasks are history: offering them would bury a chore you repeat under every time you did it. Creating a new task stays one choice away.
     const tasks = duplicate ? [] : (await this.repo.list().catch((error: unknown) => { this.pickerOpen = false; throw error; })).filter(task => task.status === "open" || task.status === "in_progress");
     const picker = new TaskPicker(this.app, tasks, async choice => {
-      if (isKeepAsTodo(choice)) { this.plainLine = { path: file.path, line: context.line.line, text: captured.split("\n")[context.line.line] }; return; }
+      if (isKeepAsTodo(choice)) return;
       await this.run(async () => {
         if (this.taskSourceEditor()?.editor !== editor || editor.getValue() !== captured || JSON.stringify(editor.listSelections()) !== JSON.stringify(selection)) throw new Error("Editor changed while the picker was open. Line preserved; invoke attach/create to retry.");
         let task = typeof choice === "string" ? await this.repo.create(choice) : choice;
@@ -503,7 +508,8 @@ export default class Organized extends Plugin {
       });
     }, context.line.title, allowTodo);
     const close = picker.onClose.bind(picker);
-    picker.onClose = () => { close(); this.pickerOpen = false; };
+    // Closed without linking, the todo stays plain and is not asked about again. One that is linked reads differently, so this does not apply to it.
+    picker.onClose = () => { close(); this.pickerOpen = false; this.halfTyped = { path: file.path, line: context.line.line, text: captured.split("\n")[context.line.line], plain: true }; };
     picker.open();
   }
   /** Editing a linked todo's text in a note renames the task once typing pauses, so the panel and every other occurrence follow. */
@@ -581,17 +587,26 @@ export default class Organized extends Plugin {
     const before = lines(update.startState.doc.toString());
     for (const [id, copies] of lines(update.state.doc.toString())) if (copies.length > 1 && copies.length > (before.get(id)?.length ?? 0)) notify(`“${copies[0].title}” is now on ${copies.length} lines`, "Delete one copy in this note: the status cannot change while there is more than one. For a separate task, use \"Duplicate as new task\".", { duration: 10000 });
   }
-  /** Whether the todo typed on `line` was a plain todo before this edit, so it is not a new checkbox to ask about: its marker was replaced, or erased a moment ago and typed again, or the person chose to keep it plain. */
-  private wasPlain(update: ViewUpdate, path: string, line: number): boolean {
-    const known = this.plainLine; this.plainLine = null;
-    const before = update.startState.doc.toString(); const text = before.split("\n")[line]; const next = update.state.doc.toString().split("\n")[line];
-    const old = parseTasks(before).find(t => t.line === line); const kept = known?.path === path && known.line === line && known.text === text;
-    if (old && !old.id) {
-      const at = old.prefix.length; const erased = text.slice(0, at) + text.slice(at + 1);
-      if (next === erased) this.plainLine = { path, line, text: erased };
-      if (next.slice(0, at) + next.slice(at + 1) === erased) return true;
-    }
-    return kept;
+  /** The zero-based line that `line` was before this edit, or -1 for a new line. */
+  private lineBefore(update: ViewUpdate, line: number): number {
+    const was = update.startState.doc.lineAt(update.changes.invertedDesc.mapPos(update.state.doc.line(line + 1).to, 1));
+    return update.state.doc.lineAt(update.changes.mapPos(was.to, -1)).number - 1 === line ? was.number - 1 : -1;
+  }
+  /**
+   * What the todo on `line` was before this edit, wherever its line stood: whether it was a plain todo (then it is not a new checkbox to ask about), the marker its text `shown`, and the marker it
+   * had (`marker`), also when that was erased first or other characters stood in the brackets for a moment.
+   */
+  private todoBefore(update: ViewUpdate, path: string, line: number): { plain: boolean; shown?: string; marker?: string } {
+    const { startState: { doc: before }, state: { doc: after } } = update; const was = this.lineBefore(update, line);
+    const half = this.halfTyped; const known = half?.path === path && half.line < before.lines && before.line(half.line + 1).text === half.text ? half : null;
+    // An edit on another line leaves it as it is, only perhaps further up or down.
+    if (known && known.line !== was) this.halfTyped = { ...known, line: after.lineAt(update.changes.mapPos(before.line(known.line + 1).to, -1)).number - 1 };
+    if (was < 0) return { plain: false };
+    const own = known?.line === was ? known : null; const text = before.line(was + 1).text; const next = after.line(line + 1).text;
+    const same = parseTasks(before.toString()).find(t => t.line === was); const now = parseTasks(after.toString()).find(t => t.line === line);
+    const plain = own?.plain === true || (!!same && !same.id && !!same.title); const marker = same?.marker ?? own?.marker;
+    if ((plain || marker !== undefined) && (now ? !now.title : /^\s*(?:[-+*]|\d+[.)]) \[/.test(next))) this.halfTyped = { path, line, text: next, plain, marker };
+    return { plain, shown: /^\s*(?:[-+*]|\d+[.)]) \[(.)\]/.exec(text)?.[1], marker };
   }
   onEditorUpdate(update: ViewUpdate): void {
     if (update.selectionSet) this.followCursor();
@@ -614,7 +629,7 @@ export default class Organized extends Plugin {
     if (this.tickedLinkedTask(update, active, user, pressed)) return;
     let touchedLines = 0; update.changes.iterChanges((_a, _b, from, to) => { touchedLines += update.state.doc.lineAt(to).number - update.state.doc.lineAt(from).number + 1; });
     if (touchedLines > 2) return;
-    const wasPlain = this.wasPlain(update, active.file.path, active.editor.getCursor().line);
+    const was = this.todoBefore(update, active.file.path, active.editor.getCursor().line);
     const context = this.current(active.editor, active.file); if (!context) return;
     const old = parseTasks(update.startState.doc.toString()).find(t => t.line === context.line.line);
     let changes = 0; let exactBlankCheckboxInsertion = false;
@@ -628,11 +643,11 @@ export default class Organized extends Plugin {
     if (!user && !(changes === 1 && exactBlankCheckboxInsertion && !context.line.id && context.line.marker === " " && !context.line.title)) return;
     // Enter on a todo leaves a blank `- [ ] ` below it; the first character typed there asks as well, as if the checkbox had just been typed.
     const firstCharacter = !!old && !old.id && old.marker === " " && !old.title && !!context.line.title;
-    if (!context.line.id && context.line.marker === " " && !wasPlain && (!old || !/^\s*(?:[-+*]|\d+[.)]) \[ \]/.test(old.raw) || firstCharacter)) {
+    if (!context.line.id && context.line.marker === " " && !was.plain && (!old || !/^\s*(?:[-+*]|\d+[.)]) \[ \]/.test(old.raw) || firstCharacter)) {
       queueMicrotask(() => { if (!this.pickerOpen) void this.pickTask(active.editor, active.file, false, true).catch(report); }); return;
     }
     // A marker typed in a plain todo is only that character: nothing but the picker or a command makes it a task.
-    if (context.line.id && old?.marker !== context.line.marker) queueMicrotask(() => { void this.trigger(context).catch(report); });
+    if (context.line.id && was.shown !== context.line.marker) queueMicrotask(() => { void this.trigger({ ...context, was: was.marker }).catch(report); });
   }
   /** Handles a one-character marker change on a linked task that the cursor-based path would miss: a checkbox clicked in Live Preview, which turns `[ ]` into `[x]` and any other marker into `[ ]`. Returns whether it did. */
   private tickedLinkedTask(update: ViewUpdate, active: { editor: Editor; file: TFile }, user: boolean, pressed: boolean): boolean {
@@ -657,7 +672,7 @@ export default class Organized extends Plugin {
     this.assertEditable(); this.context = context; this.selectedTaskId = id;
     if (marker === "<") await this.pickSchedule(await this.repo.read(id), context, true);
     else if (marker === "!") new PriorityPicker(this.app, priority => this.run(() => this.service.priority(context, priority)), this.putBack(context)).open();
-    else if (marker in SECTION_MARKERS) { await this.openInspector("Task", SECTION_MARKERS[marker]); await this.run(async () => this.service.clean(context, markerOf(await this.repo.read(id)))); }
+    else if (marker in SECTION_MARKERS) { await this.openInspector("Task", SECTION_MARKERS[marker]); await this.run(async () => this.service.restore(context, await this.repo.read(id))); }
     else if (marker === PROJECT_MARKER) this.pickProjects(await this.repo.read(id), context);
     else if (marker === NOTE_MARKER) this.convertToNote(await this.repo.read(id), context, true);
     else if (marker === RECURRING_MARKER) this.pickRecurrence(await this.repo.read(id), context, true);
@@ -688,7 +703,7 @@ export default class Organized extends Plugin {
     };
     const hint = await this.budgetHint(task); const budget = (blocks: WorkSession[]) => hint([...task.planned_sessions.filter(b => begun(b) || !ahead.includes(dayOf(b))), ...blocks]);
     const back = typed && context ? () => {
-      const marker = task.scheduled_dates.length && !(own && task.scheduled_dates.includes(own)) ? "<" : markerOf(task);
+      const marker = this.service.lineMarker(context, task) ?? (task.scheduled_dates.length && !(own && task.scheduled_dates.includes(own)) ? "<" : markerOf(task));
       if (marker !== "<") void this.run(() => this.service.clean(context, marker));
     } : undefined;
     new ScheduleModal(this.app, {
@@ -722,22 +737,22 @@ export default class Organized extends Plugin {
   /** Asks how the task repeats. From a typed `[r]` (`typed`), cancelling puts the todo's own marker back; from the panel there is no marker to put back. */
   pickRecurrence(task: Task, context?: Context, typed = false): void {
     new RecurrencePicker(this.app, localDate(), task.recurring ? explicitRule(taskRule(task), anchorOf(task)) : null, (rule, times, end) => this.run(() => this.service.recurrence(task.id, rule, context, times, end)).then(() => this.planningTick()),
-      typed && context ? () => { void this.run(() => this.service.clean(context, markerOf(task))); } : undefined, task.recurrence_times, task.recurrence_end, anchorOf(task)).open();
+      typed && context ? () => { void this.run(() => this.service.restore(context, task)); } : undefined, task.recurrence_times, task.recurrence_end, anchorOf(task)).open();
   }
   /** Asks why a task is blocked and when it resurfaces. From a typed `[B]` (`typed`), cancelling puts the todo's own marker back. A recurring task repeats on its own and cannot be blocked. */
   pickBlocked(task: Task, context?: Context, typed = false): void {
-    const restore = typed && context ? () => { void this.run(() => this.service.clean(context, markerOf(task))); } : undefined;
+    const restore = typed && context ? () => { void this.run(() => this.service.restore(context, task)); } : undefined;
     if (task.recurring) { notify("Cannot be blocked", `“${task.title}” repeats on its own.`); restore?.(); return; }
     const initial = { kind: task.blocked_kind ?? "waiting" as const, days: task.blocked_interval_days ?? this.settings.blockedDefaultDays, mode: task.blocked_mode ?? this.settings.blockedDefaultMode };
     new BlockedModal(this.app, task.title, initial, setup => this.run(() => this.service.block(task.id, setup, context)), restore).open();
   }
   /** For a dialog opened by a typed marker: closing it without a choice gives the todo the marker of its own status back (a running timer is `[/]`). Left in the note, Obsidian draws the letter as a ticked box. */
   private putBack(context: Context): () => void {
-    return () => { void this.run(async () => this.service.clean(context, markerOf(await this.repo.read(context.line.id!)))); };
+    return () => { void this.run(async () => this.service.restore(context, await this.repo.read(context.line.id!))); };
   }
   /** `[+]`: puts the todo's own marker back, then adds an empty subtask under it as the command does. */
   private async addSubtaskFromMarker(task: Task, context: Context): Promise<void> {
-    await this.run(() => this.service.clean(context, markerOf(task)));
+    await this.run(() => this.service.restore(context, task));
     const active = this.activeEditor();
     if (!active || active.file.path !== context.file.path) { notify("Subtask not added", "Open the note first."); return; }
     await this.addSubtask(active.editor, active.file);
@@ -745,9 +760,8 @@ export default class Organized extends Plugin {
   /** Asks for a block of time on the todo, worked or planned (on the day of its daily note, or today), then puts the todo's own marker back. Cancelling puts the marker back as well. */
   private async addTime(task: Task, context: Context): Promise<void> {
     const at = (time: string) => new Date(`${this.service.daily.date(context.file.path) ?? localDate()}T${time}:00`).toISOString();
-    const marker = markerOf(task);
     // One dialog for both: a block that has ended is time worked, one still to come is planned.
-    new SessionModal(this.app, { heading: "Add time", taskTitle: task.title, start: at("09:00"), end: at("10:00"), kind: null, budget: (hint => (block: WorkSession) => hint([...task.planned_sessions, block]))(await this.budgetHint(task)), save: async (next, kind) => { await this.run(() => kind === "planned" ? this.service.addPlanned(task.id, next) : this.service.addSession(task.id, next)); await this.run(() => this.service.clean(context, marker)); this.planningTick(); }, cancelled: this.putBack(context) }).open();
+    new SessionModal(this.app, { heading: "Add time", taskTitle: task.title, start: at("09:00"), end: at("10:00"), kind: null, budget: (hint => (block: WorkSession) => hint([...task.planned_sessions, block]))(await this.budgetHint(task)), save: async (next, kind) => { await this.run(() => kind === "planned" ? this.service.addPlanned(task.id, next) : this.service.addSession(task.id, next)); await this.run(() => this.service.restore(context, task)); this.planningTick(); }, cancelled: this.putBack(context) }).open();
   }
   /** Folders offered for a standalone note. */
   noteFolders(): string[] { return this.app.vault.getAllLoadedFiles().filter(f => f instanceof TFolder && f.path !== "/").map(f => f.path).sort(); }
@@ -772,7 +786,10 @@ export default class Organized extends Plugin {
     }).open();
   }
   pickProjects(task: Task, context?: Context): void {
-    new ProjectPicker(this.app, this.repo.projectNotes(), task.projects, notes => this.run(async () => { await this.service.projects(task.id, notes); this.rememberProjects(notes); if (context) await this.service.clean(context, markerOf(await this.repo.read(task.id))); }), this.repo.projectFolder(), note => this.repo.projectColor(note), context && this.putBack(context)).open();
+    new ProjectPicker(this.app, this.repo.projectNotes(), task.projects, notes => this.run(async () => { await this.service.projects(task.id, notes); this.rememberProjects(notes);
+      // Unticking a project takes the todo out of that project's own note: there is no marker to put back then.
+      if (context && parseTasks(await this.repo.readText(context.file)).some(t => t.id === task.id)) await this.service.restore(context, await this.repo.read(task.id));
+    }), this.repo.projectFolder(), note => this.repo.projectColor(note), context && this.putBack(context)).open();
   }
   async saveModule(id: string, section: NoteSection, text: string): Promise<void> {
     const file = this.repo.taskFile(id); if (!file) throw new Error("Task note is missing.");

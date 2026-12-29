@@ -114,7 +114,7 @@ export function readingLongPress(owner: Organized, box: HTMLElement, file: TFile
     showMarkerMenu(at, hold, task.marker, task.id ? READING_MARKERS : PLAIN_MARKERS, marker => {
       void (async () => {
         await owner.run(() => owner.service.clean({ file, line: task }, marker));
-        if (task.id) await owner.trigger({ file, line: { ...task, marker } });
+        if (task.id) await owner.trigger({ file, line: { ...task, marker }, was: task.marker });
       })().catch(report);
     });
     return true;

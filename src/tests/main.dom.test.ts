@@ -165,7 +165,9 @@ describe('plugin lifecycle and user-only editor actions', () => {
     const command = stub.commands.find((c: any) => c.id === 'unlink-task'); const confirm = vi.spyOn(plugin, 'confirm').mockResolvedValue(false); const pick = vi.spyOn(plugin, 'pickTask');
     command.editorCallback(editor, {}); editor.setCursor({ line: 1, ch: 3 }); command.editorCallback(editor, { file }); await flush(); expect(confirm).not.toHaveBeenCalled(); expect(Notice.instances.at(-1)?.text).toContain('linked to a task');
     editor.setCursor({ line: 0, ch: 3 }); command.editorCallback(editor, { file }); await flush(); expect(confirm).toHaveBeenCalledOnce(); expect(view.module).toBe('Description'); expect(editor.getValue()).toBe(text);
-    confirm.mockResolvedValue(true); command.editorCallback(editor, { file }); await flush(); await flush();
+    // A title typed a moment ago still renames the task when the answer is no, and is not tried on a task that is gone.
+    const rename = vi.spyOn(plugin.service, 'title').mockResolvedValue(); (plugin as any).titleTimers.set(task.id, 1); editor.setValue(text.replace('Oops', 'Renamed')); h.texts.set(file.path, editor.getValue()); command.editorCallback(editor, { file }); await flush(); await flush(); expect(rename).toHaveBeenCalledOnce(); editor.setValue(text); h.texts.set(file.path, text);
+    (plugin as any).titleTimers.set(task.id, 1); confirm.mockResolvedValue(true); command.editorCallback(editor, { file }); await flush(); await flush(); expect(rename).toHaveBeenCalledOnce();
     expect(editor.getValue()).toBe('- [/] Oops\n- [ ] Plain'); expect(await plugin.repo.list()).toHaveLength(0); expect(plugin.selectedTaskId).toBeNull(); expect(view.module).toBe(''); expect(pick).not.toHaveBeenCalled();
   });
   it('picker cancel writes nothing, explicit choices attach, stale context creates no record, duplicate has a new ID', async () => {
@@ -456,6 +458,9 @@ describe('lifecycle and picker races', () => {
       const { h, stub } = await loaded(); h.layout.forEach(fn => fn()); await flush(); const on = (type: string) => stub.domEvents.filter((e: any) => e.type === type).map((e: any) => e.target);
       expect(on('visibilitychange')).toEqual([document]); expect(on('pointerdown')).toEqual([document]);
       h.events['window-open'][0]({ doc: popout }); expect(on('pointerdown')).toEqual([document, popout]);
+      // A pop-out that was open before the plugin was switched on counts as well.
+      const early = document.implementation.createHTMLDocument('early'); const second = harness(); second.raw.workspace.iterateAllLeaves.mockImplementation((visit: any) => { visit({ view: { containerEl: early.body } }); });
+      const late = new Organized(second.app, { id: 'organized', version: '0.0.0' } as any); await late.onload(); second.layout.forEach(fn => fn()); expect((late as any).domEvents.filter((e: any) => e.type === 'pointerdown').map((e: any) => e.target)).toEqual([document, early]);
       const box = popout.createElement('input'); box.className = 'task-list-item-checkbox'; stub.checkboxPressedAt = 0; stub.domEvents.at(-1).cb({ target: box }); expect(stub.checkboxPressedAt).toBeGreaterThan(0);
     } finally { vi.unstubAllGlobals(); }
   });

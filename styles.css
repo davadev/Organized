@@ -272,6 +272,7 @@
 .organized-list-priority.priority-medium { color: var(--color-yellow, #d9a60f); }
 .organized-list-date { font-variant-numeric: tabular-nums; }
 .organized-list-when, .organized-list-when-icon { display: inline-flex; align-items: center; gap: 4px; }
+.organized-list-when-icon, .organized-list-when-icon svg { flex: none; }
 .organized-list-when-icon svg { inline-size: 12px; block-size: 12px; }
 .organized-list-when[data-when="repeat"] .organized-list-when-icon { color: var(--interactive-accent); }
 .organized-list-when[data-when="none"] { color: var(--color-orange, #e08a1e); font-weight: 600; }

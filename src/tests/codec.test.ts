@@ -1,6 +1,16 @@
 import { describe, it, expect } from "vitest";
 import { fixIndent, insertUnder, removeLines, moveTask, nestUnder, descendants, insertTask, readNote, hasLegacyHeading, migrateNote, noteSection, parseTasks, removeUnique, replaceTask, sortTasks, taskText, writeNoteSection } from "../codec";
 
+describe('a list with blank lines between its items', () => {
+  const loose = '## Open\n\n- [ ] P <!--organized:pppppppp01-->\n\n\t- [ ] K <!--organized:kkkkkkkk01-->\n\n## Done\n';
+  it('keeps the subtask a task when its parent moves or goes, or gets another subtask', () => {
+    expect(parseTasks(moveTask(loose, 'pppppppp01', 'Done')).map(t => [t.id, t.section.at(-1)?.text])).toEqual([['pppppppp01', 'Done'], ['kkkkkkkk01', 'Done']]);
+    expect(parseTasks(removeUnique(loose, 'pppppppp01')).map(t => t.id)).toEqual(['kkkkkkkk01']);
+    expect(removeUnique('- [ ] P <!--organized:pppppppp01-->\n  - a\n b', 'pppppppp01')).toBe('- a\nb');
+    expect(parseTasks(insertUnder(loose, 'pppppppp01', '- [ ] N <!--organized:nnnnnnnn01-->')!).map(t => t.id)).toEqual(['pppppppp01', 'kkkkkkkk01', 'nnnnnnnn01']);
+  });
+});
+
 describe("Markdown task codec", () => {
   it('uses real Markdown structure for nested fences, indented code, comments and setext headings', () => {
     const text = '- [ ] Parent\n\n  ```md\n  - [ ] nested fenced code\n  ```\n\n  paragraph\n\n      - [ ] nested indented code\n\n<!--\n- [ ] hidden comment\n-->\n\n<pre>\n- [ ] HTML code\n</pre>\n\nHeading\n=======\n- [ ] Actual\n';

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Adding or deleting a line above a todo no longer runs its marker.** With the cursor left on a linked todo, an old `[>]` was forwarded again, an old `[x]` completed a reopened task and its subtasks, and `[<]` opened the Schedule dialog.
+- **A regular todo is not asked about in more cases:** the marker changed in several steps, a line added or removed above it, its title cleared and typed again, Tab and Shift+Tab, or the picker closed with Esc.
+- **A marker that only opens something gives back the marker that was there.** Setting a priority or adding time on a recurring todo ticked for today unticked it, and a forwarded or scheduled todo became open.
+- **Undo never brings back a todo whose task is in the trash.** An older notice's Undo could write back the hidden id of a deleted, converted or retired task.
+- **A subtask after a blank line stays with its parent** when the parent moves between headings or is removed; it was left behind as code.
+- **Convert this task back to a regular todo** also works on a todo inside another task's note, says when the task note cannot be read instead of leaving it behind, and puts every todo back when something fails.
+- **Typed text in the panel is kept.** A half-typed title survives a redraw, and a description that could not be saved is tried again and stays on screen.
+- **Rebuilding project notes** keeps nested todos as todos with mixed indentation, blank lines inside a property, quoted property names, and a detail that both sides of a sync conflict have under different items.
+- **A task with time planned but no date** shows that day in the Projects tab instead of *No date*. Unticking a project inside its own note no longer shows an error, and checkboxes in pop-out windows that were open before the plugin started count too.
 - **Turn one task back into a regular todo.** Put the cursor on it and run *Convert this task back to a regular todo*. The todo keeps its text and state in every note that shows it, loses the hidden id, and its task note moves to the trash. Deleting the id by hand left the task note behind.
 - **Regular todos stay regular.** Typing any marker (`/`, `<`, `x`…) in a todo that is not linked to a task no longer creates one, putting the marker back no longer opens the picker, and a new checkbox kept as a regular todo is not asked about again when you type its text. On a phone the press-and-hold menu offers such a todo Open, Done, In progress and Cancel.
 - **Notices are no longer cut off on phones.** With the side panel open on Obsidian 1.16, the note covered half of a notice, because a notice with Organized's own styling stays in the page. On phones a notice is now plain text with Obsidian's own Undo button, which Obsidian draws natively above everything. On a computer the smaller line is easier to read in the light theme.

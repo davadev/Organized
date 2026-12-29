@@ -279,18 +279,18 @@ describe("repository and explicit task actions", () => {
     await expect(h.service.deleteTask(missing.id)).rejects.toThrow('missing');
   });
   it("turns one task back into a regular todo in every note and leaves nothing behind", async () => {
-    const h = harness(); const task = await h.repo.create('Oops'); const other = await h.repo.create('Other'); const mark = `<!--organized:${task.id}-->`; const cleared = vi.fn();
+    const h = harness(); const task = await h.repo.create('Oops'); const other = await h.repo.create('Other'); const mark = `<!--organized:${task.id}-->`; const cleared = vi.fn(); const note: any = { path: 'Note.md' };
     const daily = `- [/] Oops ${mark} <!--organized:repeat-->\r\n  - [ ] Other <!--organized:${other.id}-->\r\n- [ ] Plain`; await h.add('Daily/2020-01-01.md', daily); await h.add('Twice.md', `- [x] Oops ${mark}\n- [ ] Oops ${mark}`);
-    h.confirm.mockResolvedValueOnce(false); expect(await h.service.convertToTodo(task.id, 'Oops', cleared)).toBe(false); expect(cleared).not.toHaveBeenCalled(); expect(h.texts.get('Daily/2020-01-01.md')).toBe(daily); expect(h.repo.taskFile(task.id)).toBeTruthy();
+    h.confirm.mockResolvedValueOnce(false); expect(await h.service.convertToTodo(task.id, 'Oops', note, cleared)).toBe(false); expect(cleared).not.toHaveBeenCalled(); expect(h.texts.get('Daily/2020-01-01.md')).toBe(daily); expect(h.repo.taskFile(task.id)).toBeTruthy();
     // The note cannot be trashed: every line gets its id back.
     h.confirm.mockResolvedValue(true); h.raw.fileManager.trashFile.mockRejectedValueOnce(new Error('locked')); const twice = h.texts.get('Twice.md');
-    await expect(h.service.convertToTodo(task.id, 'Oops', cleared)).rejects.toThrow('locked'); expect(h.texts.get('Daily/2020-01-01.md')).toBe(daily); expect(h.texts.get('Twice.md')).toBe(twice);
-    expect(await h.service.convertToTodo(task.id, 'Oops', cleared)).toBe(true); expect(h.confirm).toHaveBeenLastCalledWith(expect.stringContaining("moves to Obsidian's trash"), 'Convert back to a regular todo', 'Convert');
+    await expect(h.service.convertToTodo(task.id, 'Oops', note, cleared)).rejects.toThrow('locked'); expect(h.texts.get('Daily/2020-01-01.md')).toBe(daily); expect(h.texts.get('Twice.md')).toBe(twice);
+    expect(await h.service.convertToTodo(task.id, 'Oops', note, cleared)).toBe(true); expect(h.confirm).toHaveBeenLastCalledWith(expect.stringContaining("moves to Obsidian's trash"), 'Convert back to a regular todo', 'Convert');
     expect(h.texts.get('Daily/2020-01-01.md')).toBe(`- [/] Oops\r\n  - [ ] Other <!--organized:${other.id}-->\r\n- [ ] Plain`); expect(h.texts.get('Twice.md')).toBe('- [x] Oops\n- [ ] Oops');
     expect((await h.repo.list()).map(t => t.title)).toEqual(['Other']); expect(Notice.instances.at(-1)?.text).toContain('Regular todo again');
     await h.service.undo(); expect(h.texts.get('Twice.md')).toBe('- [x] Oops\n- [ ] Oops');
     // The task note was deleted by hand and only the id is left.
-    await h.add('Left.md', `- [ ] Left <!--organized:${'g'.repeat(12)}-->`); expect(await h.service.convertToTodo('g'.repeat(12), 'Left', cleared)).toBe(true);
+    await h.add('Left.md', `- [ ] Left <!--organized:${'g'.repeat(12)}-->`); expect(await h.service.convertToTodo('g'.repeat(12), 'Left', note, cleared)).toBe(true);
     expect(h.confirm).toHaveBeenLastCalledWith(expect.stringContaining('already gone'), expect.anything(), expect.anything()); expect(h.texts.get('Left.md')).toBe('- [ ] Left');
   });
   it("renames all safe occurrences including history and reports duplicate repair", async () => {

@@ -28,6 +28,14 @@ const placed = (blocks: string[][] = [], base: string): string[] => blocks.map(t
   // Rows indented with the same characters keep the rest as it is; tabs mixed with spaces are measured instead.
   return block.map(row => base + (row.startsWith(lead) ? row.slice(lead.length) : " ".repeat(Math.max(0, indent(row) - indent(block[0]))) + row.trimStart()));
 });
+/** What was nested under the todo line `old`, moved under its new line `line`. Its own depth is kept when setting it to the usual one would make text of a todo in it. */
+function nestedUnder(blocks: { old: string; rows: string[] }[] = [], line: string, inner: string): string[] {
+  const todos = (rows: string[]) => parseTasks(rows.join("\n")).length;
+  return blocks.flatMap(({ old, rows }) => {
+    const lead = /^\s*/.exec(old)![0]; const as = trimmed(rows).map(row => row.startsWith(lead) ? row.slice(lead.length) : row); const moved = placed([rows], inner); const base = /^\s*/.exec(line)![0];
+    return todos([line.trimStart(), ...moved.map(row => row.slice(base.length))]) < todos([old.trimStart(), ...as]) ? as.map(row => row && base + row) : moved;
+  });
+}
 /**
  * Linked todo lines by line number: what Markdown reads as todos, and lines a sync left indented under nothing (code to Markdown, but still a copy of their task). Fenced code is left out.
  */
@@ -50,7 +58,8 @@ function properties(raw: string, today: string): { lines: string[]; broken: stri
     if (read[PROJECT_KEY] !== "project") drop.add(PROJECT_KEY);
     if (!hasStart(read[START_KEY])) drop.add(START_KEY);
     let skipping = false; lines = []; const dropped: string[] = [];
-    for (const line of raw.split("\n").filter(line => line.trim())) { if (/^[^\s#-]/.test(line)) skipping = drop.has(line.split(":")[0].trim()); (skipping ? dropped : lines).push(line); }
+    // Blank lines inside a value of several lines belong to it.
+    for (const line of raw.trim() ? raw.replace(/^(?:[ \t]*\n)+/, "").trimEnd().split("\n") : []) { if (/^[^\s#-]/.test(line)) skipping = drop.has(line.split(":")[0].trim().replace(/^(["'])(.*)\1$/, "$2")); (skipping ? dropped : lines).push(line); }
     broken = dropped.join("\n");
   } catch {
     broken = raw;
@@ -59,7 +68,7 @@ function properties(raw: string, today: string): { lines: string[]; broken: stri
     lines = [`${PROJECT_KEY}: project`, ...(validDate(start) ? [`${START_KEY}: ${start}`] : []), ...(validColor(color) ? [`${COLOR_KEY}: "${color}"`] : []),
       ...Object.values(BUDGET_KEYS).flatMap(key => budgetSeconds(Number(value(key))) === null ? [] : [`${key}: ${value(key)}`])];
   }
-  const has = (key: string) => lines.some(line => line.startsWith(`${key}:`));
+  const has = (key: string) => lines.some(line => new RegExp(`^(["']?)${key}\\1[ \\t]*:`).test(line));
   if (!has(PROJECT_KEY)) lines.unshift(`${PROJECT_KEY}: project`);
   if (!has(START_KEY)) lines.push(`${START_KEY}: ${today}`);
   return { lines, broken };
@@ -67,12 +76,18 @@ function properties(raw: string, today: string): { lines: string[]; broken: stri
 
 /**
  * The text with the blocks a sync writes for an edit made on two devices (`<<<<<<< LOCAL`, `=======`, `>>>>>>> REMOTE`) resolved to both sides, one after the other. A line both sides have is
- * kept once, except where code is involved: its fences would no longer match.
+ * kept once, except where code is involved: its fences would no longer match, and except a detail nested under a line only the other side has.
  */
 function withoutConflicts(text: string): string {
   return text.replace(/^<{7}(?: .*)?\n([\s\S]*?)^={7}\n([\s\S]*?)^>{7}(?: .*)?(?:\n|$)/gm, (_block, ours: string, theirs: string) => {
     if (ours.trim() === theirs.trim()) return ours;
-    const has = new Set(ours.split("\n")); return ours + (/^\s*(?:`{3}|~{3})/m.test(ours + theirs) ? theirs : theirs.split("\n").filter(line => !line.trim() || !has.has(line)).join("\n"));
+    const has = new Set(ours.split("\n")); if (/^\s*(?:`{3}|~{3})/m.test(ours + theirs)) return ours + theirs;
+    const above: { depth: number; kept: boolean }[] = [];
+    return ours + theirs.split("\n").filter(line => {
+      if (!line.trim()) return true;
+      const depth = indent(line); while (above.length && above[above.length - 1].depth >= depth) above.pop();
+      const kept = !has.has(line) || (above.at(-1)?.kept === true && !line.includes("<!--organized:")); above.push({ depth, kept }); return kept;
+    }).join("\n");
   });
 }
 /**
@@ -83,7 +98,7 @@ function withoutConflicts(text: string): string {
 export function rebuildProject(text: string, rows: ProjectRow[], unit: string, today = localDate()): string {
   const newline = text.includes("\r\n") ? "\r\n" : "\n"; const source = withoutConflicts(text.replace(/\r\n/g, "\n"));
   // A closed block of properties, or (when a sync lost the closing line) the lines that read like properties.
-  const front = /^---\n([\s\S]*?)\n(?:---|\.\.\.)(?:\n|$)/.exec(source) ?? /^---\n((?:(?:[^\s#:-][^:\n]*:.*|[ \t]+\S.*|- .*)(?:\n|$))*)(?:---(?:\n|$))?/.exec(source);
+  const front = /^---\n([\s\S]*?)\n(?:---|\.\.\.)(?:\n|$)/.exec(source) ?? /^---\n((?:[^\s#:-][^:\n]*:.*(?:\n|$)(?:(?:[^\s#:-][^:\n]*:.*|[ \t]+\S.*|- .*)(?:\n|$))*)?)(?:---(?:\n|$))?/.exec(source);
   const { lines: head, broken } = properties(front?.[1] ?? "", today);
   // The blank first line keeps a second `---` block from being taken for the note's properties.
   const body = `\n${source.slice(front?.[0].length ?? 0)}`; const lines = body.split("\n");
@@ -98,7 +113,7 @@ export function rebuildProject(text: string, rows: ProjectRow[], unit: string, t
     if (task.id || !name || name === KEPT_HEADING || owner[task.line] !== null) continue;
     for (let line = task.line; line < ownEnd(lines, task.line); line++) owner[line] ??= `${name}\n${task.line}`;
   }
-  const nested = new Map<string, string[][]>(); const plain = new Map<string, string[][]>(); const intro: string[] = []; const loose: string[] = []; const own: string[] = [];
+  const nested = new Map<string, { old: string; rows: string[] }[]>(); const plain = new Map<string, string[][]>(); const intro: string[] = []; const loose: string[] = []; const own: string[] = [];
   const blocksOf = new Map<string, string[]>(); let place = intro;
   lines.forEach((line, i) => {
     const heading = headings.get(i);
@@ -110,7 +125,8 @@ export function rebuildProject(text: string, rows: ProjectRow[], unit: string, t
     const who = owner[i];
     if (who === null) { if (line.trim() || place.at(-1)?.trim()) place.push(line); return; }
     const block = blocksOf.get(who); if (block) { block.push(line); return; }
-    const key = who.split("\n")[0]; const store = known.has(key) ? nested : plain; const started = [line]; blocksOf.set(who, started); store.set(key, [...(store.get(key) ?? []), started]);
+    const [key, from] = who.split("\n"); const started = [line]; blocksOf.set(who, started);
+    if (known.has(key)) nested.set(key, [...(nested.get(key) ?? []), { old: lines[Number(from)], rows: started }]); else plain.set(key, [...(plain.get(key) ?? []), started]);
   });
 
   const at = (row: ProjectRow) => first.get(row.id) ?? lines.length; const ordered = [...rows].sort((a, b) => at(a) - at(b));
@@ -118,7 +134,7 @@ export function rebuildProject(text: string, rows: ProjectRow[], unit: string, t
   const write = (row: ProjectRow, base: string): string[] => {
     if (written.has(row.id)) return []; written.add(row.id);
     const line = `${base}- [${row.marker}] ${titleOf(row)} <!--organized:${row.id}-->`; const inner = childBase(line, unit);
-    return [line, ...placed(nested.get(row.id), inner),
+    return [line, ...nestedUnder(nested.get(row.id), line, inner),
       ...ordered.filter(child => child.parent === row.id && child.section === row.section).flatMap(child => write(child, inner))];
   };
   const top = (row: ProjectRow) => row.parent === null || known.get(row.parent)?.section !== row.section;

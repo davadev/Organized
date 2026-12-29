@@ -757,3 +757,30 @@ describe('compact calendar and contextual task inspector', () => {
     const stop = button(view.contentEl, 'Stop timer'); expect(stop.getAttribute('aria-pressed')).toBe('true'); expect(Array.from(view.contentEl.querySelectorAll('.organized-card-summary')).map(x => x.textContent).join('|')).toContain('running');
   });
 });
+
+describe('what is typed in the panel is not lost', () => {
+  async function panel() {
+    vi.useFakeTimers({ now: new Date(2026, 11, 24, 9, 5, 7) }); const h = harness(); const owner = new Organized(h.app, { id: 'organized', version: '0.0.0' } as any); await owner.onload();
+    const leaf: any = { app: h.app }; const view = new OrganizedInspectorView(leaf, owner); leaf.view = view; document.body.appendChild(view.contentEl); h.raw.workspace.getLeavesOfType.mockReturnValue([leaf]); await view.onOpen(); return { h, owner, view };
+  }
+  it('a half-typed title survives a redraw, for its own task only, and starts afresh the next time', async () => {
+    const { owner, view } = await panel(); const task = await owner.repo.create('Old title'); const other = await owner.repo.create('Other'); const field = () => view.contentEl.querySelector<HTMLInputElement>('.organized-title-input');
+    owner.selectedTaskId = task.id; view.tab = 'Task'; view.editingTitle = true; await view.render(); await flush(); const input = field()!; input.value = 'New title'; input.dispatchEvent(new Event('input')); owner.refresh(); await flush();
+    view.contentEl.querySelector<HTMLButtonElement>('.organized-save')!.focus(); input.dispatchEvent(new Event('focusout', { bubbles: true })); vi.advanceTimersByTime(500); await flush(); expect(field()).not.toBe(input); expect(field()!.value).toBe('New title');
+    field()!.blur(); owner.selectedTaskId = other.id; await view.render(); await flush(); expect(field()!.value).toBe('Other'); field()!.blur();
+    owner.selectedTaskId = task.id; view.editingTitle = false; await view.render(); await flush(); view.contentEl.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')!.click(); await flush(); expect(field()!.value).toBe('Old title'); vi.useRealTimers();
+  });
+  it('a description that could not be saved is tried again on leaving the field, and stays on screen while it cannot', async () => {
+    const { owner, view, h } = await panel(); const task = await owner.repo.create('T'); const save = vi.spyOn(owner, 'saveModule'); const text = () => h.texts.get(owner.repo.taskFile(task.id)!.path)!;
+    owner.selectedTaskId = task.id; view.tab = 'Task'; view.module = view.editingModule = 'Description'; await view.render(); await flush(); const field = view.contentEl.querySelector('textarea')!;
+    save.mockRejectedValueOnce(new Error('changed')).mockRejectedValueOnce(new Error('changed')); field.value = 'Long text'; field.dispatchEvent(new Event('input')); vi.advanceTimersByTime(900); await flush(); field.blur(); await flush();
+    expect(text()).not.toContain('Long text'); expect(view.contentEl.querySelector('textarea')).toBe(field); field.focus(); field.blur(); await flush(); expect(text()).toContain('Long text');
+    view.editingModule = 'Description'; await view.render(); await flush(); const again = view.contentEl.querySelector('textarea')!;
+    save.mockImplementationOnce(async () => { again.value = 'Newer'; again.dispatchEvent(new Event('input')); again.blur(); throw new Error('changed'); }); again.value = 'New'; again.dispatchEvent(new Event('input')); vi.advanceTimersByTime(900); await flush(); await flush(); expect(text()).toContain('Newer'); vi.useRealTimers();
+  });
+  it('a project task with time planned but no date shows that day instead of No date', async () => {
+    const { owner, view } = await panel(); const make = async (title: string, from: Date, hours: number) => { const task = await owner.repo.create(title); await owner.repo.update(task.id, t => ({ ...t, projects: ['P.md'], planned_sessions: [{ start: from.toISOString(), end: new Date(from.getTime() + hours * 3600000).toISOString() }] })); };
+    await make('Ahead', new Date(2026, 11, 24, 15), 1); await make('Over', new Date(2026, 11, 24, 7), 1); const when = (title: string) => [...view.contentEl.querySelectorAll('.organized-list-card')].find(c => c.querySelector('.organized-list-title')?.textContent === title)!.querySelector<HTMLElement>('.organized-list-when')!;
+    for (const dates of [true, false]) { owner.settings.showScheduledDate = dates; view.tab = 'Projects'; await view.render(); await flush(); expect(when('Ahead').dataset.when).toBe('date'); expect(when('Ahead').textContent).toBe(dates ? '2026-12-24' : ''); expect(when('Over').dataset.when).toBe('none'); } vi.useRealTimers();
+  });
+});

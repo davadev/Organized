@@ -191,7 +191,7 @@ describe('long-press marker menu in Reading view', () => {
     touch('touchstart', box, 7, 9); hold(); expect(Menu.last!.at).toEqual({ x: 7, y: 9 }); expect(Menu.last!.items).toHaveLength(LONG_PRESS_MARKERS.length - 1); expect(items().some(t => t.startsWith('[+]'))).toBe(false);
     const click = new Event('click', { bubbles: true, cancelable: true }); box.dispatchEvent(click); expect(click.defaultPrevented).toBe(true);
     Menu.last!.items.find(i => i.title === '[<] Schedule')!.click(); vi.runOnlyPendingTimers(); await flush();
-    expect(owner.service.clean).toHaveBeenCalledWith({ file, line: task }, '<'); expect(owner.trigger).toHaveBeenCalledWith({ file, line: { ...task, marker: '<' } });
+    expect(owner.service.clean).toHaveBeenCalledWith({ file, line: task }, '<'); expect(owner.trigger).toHaveBeenCalledWith({ file, line: { ...task, marker: '<' }, was: ' ' });
   });
   it('only changes the status shown by a plain todo, with no task created', async () => {
     const { owner, box } = reading('- [ ] T', { id: null });

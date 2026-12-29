@@ -91,6 +91,24 @@ describe('rebuilding a project note from its tasks', () => {
   });
 });
 
+describe('what a rebuild must leave alone', () => {
+  const head = '---\norganized_type: project\norganized_start: 2026-01-02\n---\n'; const id = 'aaaaaaaa01'; const task = `- [ ] T <!--organized:${id}-->`;
+  it('a todo nested under a task stays a todo, whatever its indentation is mixed with', () => {
+    for (const [lead, inner] of [['', '\t'], ['', '    '], ['  ', '      ']]) {
+      const text = `${head}\n## Open\n\n${lead}${task}\n${lead}  a note\n\n${inner}- [ ] Other <!--organized:xxxxxxxx01-->\n${inner}- [ ] plain\nlazy\n`; const result = rebuildProject(text, [row(id)], '\t', '2026-12-24');
+      expect(parseTasks(result).map(t => t.title), JSON.stringify(result)).toEqual([`Task ${id}`, 'Other', 'plain']); expect(rebuildProject(result, [row(id)], '\t', '2026-12-24')).toBe(result);
+    }
+  });
+  it('quoted property names, a list under a rule and paragraphs inside a property', () => {
+    const quoted = rebuildProject(`---\n"organized_type": project\n'organized_start': 2026-01-02\n---\n`, [], '\t', '2026-12-24'); expect(quoted.match(/organized_type/g)).toHaveLength(1); expect(quoted.match(/organized_start/g)).toHaveLength(1);
+    const list = rebuildProject('---\n- one\n- two\n\nwords\n', [], '\t', '2026-12-24'); expect(list.startsWith('---\norganized_type: project\norganized_start: 2026-12-24\n---\n')).toBe(true); expect(list).toContain('- one\n- two');
+    expect(rebuildProject(head.replace('---\norg', '---\n\ngoal: |\n  one\n\n  two\norg'), [], '\t', '2026-12-24')).toContain('---\ngoal: |\n  one\n\n  two\norganized_type');
+  });
+  it('a detail both sides of a sync conflict have stays under each of their own lines, a linked todo only once', () => {
+    const linked = '\t- [ ] L <!--organized:xxxxxxxx01-->'; const text = `${head}\n<<<<<<< LOCAL\n- idea a\n\t- call Ana\n${linked}\n- same\n\t- once\n=======\n- idea b\n\t- call Ana\n${linked}\n- same\n\t- once\n>>>>>>> REMOTE\n`; const result = rebuildProject(text, [], '\t', '2026-12-24');
+    expect(result).toContain('- idea b\n\t- call Ana'); expect(result.match(/call Ana/g)).toHaveLength(2); expect(result.match(/xxxxxxxx01/g)).toHaveLength(1); expect(result.match(/once/g)).toHaveLength(1);
+  });
+});
 describe('the rebuild on a vault', () => {
   it('rebuilds projects with open tasks, creates missing notes, backs up first and can be undone', async () => {
     const h = harness(); const { repo, service, texts } = h;
