@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - **Adding or deleting a line above a todo no longer runs its marker.** With the cursor left on a linked todo, an old `[>]` was forwarded again, an old `[x]` completed a reopened task and its subtasks, and `[<]` opened the Schedule dialog.
 - **A regular todo is not asked about in more cases:** the marker changed in several steps, a line added or removed above it, its title cleared and typed again, Tab and Shift+Tab, or the picker closed with Esc.
