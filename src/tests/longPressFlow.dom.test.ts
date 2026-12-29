@@ -26,18 +26,13 @@ describe('long-press menu through the real plugin', () => {
     await (s.press(0, '[ ] Open'))!.pick(); expect((await s.plugin.repo.read(s.task.id)).time_tracking_started_at).toBeFalsy();
     s.done();
   });
-  it('ticks a plain todo without creating a task for Done, Open and Cancel', async () => {
+  it('ticks a plain todo without creating a task for Done, In progress, Open and Cancel', async () => {
     const s = await session('- [ ] Plain todo');
     await (s.press(0, '[x] Done'))!.pick(); expect(s.text()).toBe('- [x] Plain todo');
+    await (s.press(0, '[/] In progress'))!.pick(); expect(s.text()).toBe('- [/] Plain todo');
     await (s.press(0, '[-] Cancel'))!.pick(); expect(s.text()).toBe('- [-] Plain todo');
     await (s.press(0, '[ ] Open'))!.pick(); expect(s.text()).toBe('- [ ] Plain todo');
     expect(await s.plugin.repo.list()).toHaveLength(0); s.done();
-  });
-  it('turns a plain todo into a task when an acting marker is picked, as typing it would', async () => {
-    const s = await session('- [ ] Plain todo'); const trigger = vi.spyOn(s.plugin, 'trigger').mockResolvedValue();
-    await (s.press(0, '[*] Star'))!.pick();
-    const tasks = await s.plugin.repo.list(); expect(tasks).toHaveLength(1); expect(tasks[0].title).toBe('Plain todo'); expect(trigger).toHaveBeenCalledOnce();
-    expect(s.text()).toMatch(/^- \[\*\] Plain todo <!--organized:/); s.done();
   });
   it('opens the date picker for Schedule and the priority picker for Priority on a linked task', async () => {
     const s = await withTask(); const trigger = vi.spyOn(s.plugin, 'trigger').mockResolvedValue();

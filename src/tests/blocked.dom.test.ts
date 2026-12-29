@@ -7,7 +7,7 @@ import { installObsidianDom } from './__mocks__/obsidianDom';
 import { Modal, Notice } from './__mocks__/obsidian';
 import { addDays, localDate, markerOf, nextDate, newTask, setStatus, statusOfMarker, taskFrom, STATUS_ICONS } from '../model';
 import { BlockedModal } from '../modals';
-import { parseTasks, sortTasks, ACTION_MARKERS, projectSection } from '../codec';
+import { parseTasks, sortTasks, projectSection } from '../codec';
 import { symbolOf } from '../render';
 import { splitNote } from '../repository';
 
@@ -35,7 +35,7 @@ describe('the blocked status in the model', () => {
     expect(setStatus(running, 'blocked')).toMatchObject({ status: 'blocked', time_tracking_started_at: null }); expect(setStatus(running, 'blocked').time_tracked_seconds).toBeGreaterThan(3000);
   });
   it('has a marker, an icon and a project heading, and adds days by the calendar', () => {
-    expect(statusOfMarker('B')).toBe('blocked'); expect(markerOf({ ...newTask('x', 'abcdefgh'), status: 'blocked' })).toBe('B'); expect(STATUS_ICONS.blocked).toBe('hourglass'); expect(ACTION_MARKERS).toContain('B');
+    expect(statusOfMarker('B')).toBe('blocked'); expect(markerOf({ ...newTask('x', 'abcdefgh'), status: 'blocked' })).toBe('B'); expect(STATUS_ICONS.blocked).toBe('hourglass');
     expect(projectSection({ recurring: false, status: 'blocked' })).toBe('Open');
     expect(addDays('2026-03-28', 5)).toBe('2026-04-02'); expect(addDays('2026-10-25', 1)).toBe('2026-10-26'); expect(nextDate('2026-12-31')).toBe('2027-01-01');
     const symbol = symbolOf('status', { ...newTask('x', 'abcdefgh'), status: 'blocked' }); expect(symbol).toMatchObject({ icon: 'hourglass', label: 'Status: blocked' });
@@ -308,7 +308,7 @@ describe('typing B and the panel', () => {
   it('keeps a running timer going when its marker is retyped B, and stops it only when blocking is saved', async () => {
     const { h, owner } = await plugin(); const task = await owner.repo.create('Run'); await owner.service.status(task.id, 'in_progress');
     const file: any = await h.add('Note.md', `- [/] Run <!--organized:${task.id}-->`); h.setActive(file, `- [/] Run <!--organized:${task.id}-->`);
-    expect(ACTION_MARKERS).toContain('B'); const update = (owner as any).stopEditedTimers.bind(owner);
+    const update = (owner as any).stopEditedTimers.bind(owner);
     const edited = { state: { doc: { toString: () => `- [B] Run <!--organized:${task.id}-->` } }, startState: { doc: { toString: () => `- [/] Run <!--organized:${task.id}-->` } } };
     h.setActive(file, `- [B] Run <!--organized:${task.id}-->`); update(edited); await flush(); expect((await owner.repo.read(task.id)).time_tracking_started_at).not.toBeNull();
     await owner.service.block(task.id, SETUP); expect(await owner.repo.read(task.id)).toMatchObject({ status: 'blocked', time_tracking_started_at: null });

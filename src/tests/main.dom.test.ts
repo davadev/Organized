@@ -290,12 +290,12 @@ describe('plugin lifecycle and user-only editor actions', () => {
     (plugin as any).pickerOpen = false; pick.mockClear();
     plugin.onEditorUpdate(update('', '- [ ] ', 'input.paste')); await flush(); expect(pick).not.toHaveBeenCalled();
   });
-  it('triggers only changed linked markers, first manages deliberate syntax and stops removed active timers with a notice', async () => {
+  it('triggers only changed linked markers, leaves plain todos plain and stops removed active timers with a notice', async () => {
     const { h, plugin } = await loaded(); const task = await plugin.repo.create('Managed'); const file: any = await h.add('Note.md'); const editor = h.setActive(file);
     const trigger = vi.spyOn(plugin, 'trigger').mockResolvedValue();
     const old = `- [ ] Managed <!--organized:${task.id}-->`; const next = old.replace('[ ]', '[/]'); editor.setValue(next); plugin.onEditorUpdate(update(old, next)); await flush(); expect(trigger).toHaveBeenCalledOnce();
     editor.setValue(old.replace('Managed', 'Edited title')); plugin.onEditorUpdate(update(old, editor.getValue())); await flush(); expect(trigger).toHaveBeenCalledOnce();
-    editor.setValue('- [!] First'); plugin.onEditorUpdate(update('- [ ] First', editor.getValue())); await flush(); expect(await plugin.repo.list()).toHaveLength(2); expect(parseTasks(editor.getValue())[0].id).toBeTruthy(); expect(trigger).toHaveBeenCalledTimes(2);
+    editor.setValue('- [!] First'); plugin.onEditorUpdate(update('- [ ] First', editor.getValue())); await flush(); expect(await plugin.repo.list()).toHaveLength(1); expect(editor.getValue()).toBe('- [!] First'); expect(trigger).toHaveBeenCalledOnce();
     const confirm = vi.spyOn(plugin, 'confirm').mockResolvedValue(true); const status = vi.spyOn(plugin.service, 'status').mockResolvedValue();
     editor.setValue('prose'); plugin.onEditorUpdate(update(next, editor.getValue())); await flush(); expect(status).not.toHaveBeenCalled(); // a timer that is not running has nothing to stop
     await plugin.repo.update(task.id, t => ({ ...t, status: 'in_progress', time_tracking_started_at: new Date().toISOString() }));

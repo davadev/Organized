@@ -10,7 +10,7 @@ import { saveRole } from '../device';
 import { parseTasks, writeNoteSection } from '../codec';
 import { localDate, markerOf, newTask, setStatus } from '../model';
 import { splitNote } from '../repository';
-import { ProjectBudgetModal, ProjectPicker, SessionModal } from '../modals';
+import { isKeepAsTodo, ProjectBudgetModal, ProjectPicker, SessionModal } from '../modals';
 import { OrganizedInspectorView } from '../view';
 
 installObsidianDom();
@@ -249,15 +249,27 @@ describe('bug hunt regressions', () => {
     const create = vi.spyOn(repo, 'create'); const plain = editor.getValue() + '\n- [ ] Plain'; editor.setValue(plain); editor.setCursor({ line: 4, ch: 3 }); const at = plain.lastIndexOf('[') + 1;
     press(box); editor.setValue(plain.slice(0, at) + 'x' + plain.slice(at + 1)); plugin.onEditorUpdate(changed(plain, at, at + 1, 'x')); await flush(); expect(create).not.toHaveBeenCalled(); expect(editor.getValue()).toContain('- [x] Plain');
   });
-  it('typing x, X or - in a plain todo ticks or cancels it and leaves it plain, while another action marker still makes it a task', async () => {
-    const { h, plugin } = await loaded(); await ready(h); const { repo } = plugin; const create = vi.spyOn(repo, 'create');
-    for (const marker of ['x', 'X', '-']) {
-      const before = '- [ ] Plain\n'; const file: any = await h.add(`Typed${marker === 'X' ? 'Cap' : marker === '-' ? 'Cancel' : 'Done'}.md`, before); const editor = h.setActive(file, before); editor.setCursor({ line: 0, ch: 3 });
-      const after = before.replace('[ ]', `[${marker}]`); editor.setValue(after); h.texts.set(file.path, after); plugin.onEditorUpdate(changed(before, 3, 4, marker, 'input.type')); await flush();
-      expect(create).not.toHaveBeenCalled(); expect(editor.getValue()).toBe(after);
+  it('no marker typed in a plain todo makes it a task or asks anything, also typed back or erased first', async () => {
+    const { h, plugin } = await loaded(); await ready(h); const { repo } = plugin; const create = vi.spyOn(repo, 'create'); const pick = vi.spyOn(plugin, 'pickTask').mockResolvedValue(); const trigger = vi.spyOn(plugin, 'trigger').mockResolvedValue();
+    const file: any = await h.add('Plain.md', ''); const editor = h.setActive(file, '');
+    const edit = async (from: number, to: number, insert: string) => { const before = editor.getValue(); const after = before.slice(0, from) + insert + before.slice(to); editor.setValue(after); h.texts.set(file.path, after); const row = after.slice(0, from).split('\n').length - 1; editor.setCursor({ line: row, ch: from + insert.length - (after.lastIndexOf('\n', from - 1) + 1) }); plugin.onEditorUpdate(changed(before, from, to, insert, insert ? 'input.type' : 'delete.backward')); await flush(); };
+    for (const [start, at] of [['- [ ] Plain', 3], ['- [ ] Parent\n\t- [ ] Nested', 17], ['1. [ ] Numbered', 4]] as const) for (const marker of [...'xX-/<>!*asjrnt+B?']) {
+      const text = (m: string) => start.slice(0, at) + m + start.slice(at + 1);
+      // Typed over the old marker, and back.
+      editor.setValue(start); await edit(at, at + 1, marker); expect(editor.getValue(), marker).toBe(text(marker)); await edit(at, at + 1, ' '); expect(editor.getValue(), marker).toBe(start);
+      // The old marker erased, then the new one typed, and back.
+      await edit(at, at + 1, ''); await edit(at, at, marker); expect(editor.getValue(), marker).toBe(text(marker)); await edit(at, at + 1, ''); await edit(at, at, ' '); expect(editor.getValue(), marker).toBe(start);
     }
-    const file: any = await h.add('TypedSchedule.md', '- [ ] Plain\n'); const editor = h.setActive(file, '- [ ] Plain\n'); editor.setCursor({ line: 0, ch: 3 });
-    editor.setValue('- [<] Plain\n'); h.texts.set(file.path, '- [<] Plain\n'); plugin.onEditorUpdate(changed('- [ ] Plain\n', 3, 4, '<', 'input.type')); await flush(); expect(create).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled(); expect(pick).not.toHaveBeenCalled(); expect(trigger).not.toHaveBeenCalled();
+    // A bullet made into a checkbox is a new todo and still asks, also when another line was erased before.
+    editor.setValue('- [ ] Plain\n- [] Other'); await edit(3, 4, ''); await edit(14, 14, ' '); expect(pick).toHaveBeenCalledOnce();
+  });
+  it('a new checkbox kept as a regular todo is not asked about again when its text is typed', async () => {
+    const { h, plugin } = await loaded(); await ready(h); const file: any = await h.add('Keep.md', '- [ ] '); const editor = h.setActive(file, '- [ ] '); editor.setCursor({ line: 0, ch: 6 });
+    await plugin.pickTask(editor as any, file, false, true); const picker = Modal.instances.at(-1) as any; const pick = vi.spyOn(plugin, 'pickTask').mockResolvedValue();
+    picker.onChooseSuggestion(picker.getSuggestions('').find((choice: any) => isKeepAsTodo(choice))); picker.close(); await flush();
+    const type = async (insert: string) => { const before = editor.getValue(); editor.setValue(before + insert); editor.setCursor({ line: 0, ch: before.length + 1 }); plugin.onEditorUpdate(changed(before, before.length, before.length, insert, 'input.type')); await flush(); };
+    await type('c'); await type('a'); expect(editor.getValue()).toBe('- [ ] ca'); expect(pick).not.toHaveBeenCalled(); expect(await plugin.repo.list()).toHaveLength(0);
   });
   it('a todo pasted as a second copy of its task is named at once, its status is refused until one copy is deleted, and the ticked box gets its marker back', async () => {
     const { h, plugin } = await loaded(); await ready(h); const { repo } = plugin;

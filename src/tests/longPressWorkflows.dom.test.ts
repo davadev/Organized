@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// More long-press workflows through the real plugin: every acting marker on plain and linked todos, subtasks, odd note layouts and long notes.
+// More long-press workflows through the real plugin: every acting marker on linked todos, subtasks, odd note layouts and long notes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LONG_PRESS_MARKERS, readingLongPress } from '../longPress';
 import { parseTasks } from '../codec';
@@ -23,14 +23,6 @@ describe('every acting marker, picked from the menu', () => {
       await s.press(0, title(marker))!.pick();
       expect(trigger, marker).toHaveBeenCalledOnce(); expect(trigger.mock.calls[0][0].line.marker, marker).toBe(marker); expect(trigger.mock.calls[0][0].line.id).toBe(s.tasks[0].id);
       s.done();
-    }
-  });
-  it('turns a plain todo into a linked task first, for every acting marker', async () => {
-    for (const marker of ACTING) {
-      const s = await session('- [ ] Plain todo'); const trigger = vi.spyOn(s.plugin, 'trigger').mockResolvedValue();
-      await s.press(0, title(marker))!.pick();
-      const tasks = await s.plugin.repo.list(); expect(tasks, marker).toHaveLength(1); expect(tasks[0].title).toBe('Plain todo');
-      expect(trigger, marker).toHaveBeenCalledOnce(); expect(s.text()).toMatch(new RegExp(`^- \\[${marker.replace(/[*+]/g, '\\$&')}\\] Plain todo <!--organized:${tasks[0].id}-->$`)); s.done();
     }
   });
   it('opens the inspector on Description and Sources, and clears the marker afterwards', async () => {
@@ -77,10 +69,6 @@ describe('[+] adds a subtask', () => {
     const s = await withTasks(3, ([a, b, c]) => `${line(' ', a, 'Task 1')}\n    ${line(' ', b, 'Task 2')}\n    ${line(' ', c, 'Task 3')}\n- [ ] Sibling`); vi.spyOn(s.plugin, 'pickTask').mockResolvedValue();
     await s.press(0, title('+'))!.pick(); expect(rows(s.text()).map(r => r.replace(/ <!--.*$/, ''))).toEqual(['- [ ] Task 1', '    - [ ] Task 2', '    - [ ] Task 3', '\t- [ ] ', '- [ ] Sibling']);
     await s.press(1, title('+'))!.pick(); expect(rows(s.text())[2].startsWith('    \t- [ ] ')).toBe(true); s.done();
-  });
-  it('links a plain todo first, then adds the subtask', async () => {
-    const s = await session('- [ ] Plain todo'); vi.spyOn(s.plugin, 'pickTask').mockResolvedValue();
-    await s.press(0, title('+'))!.pick(); const tasks = await s.plugin.repo.list(); expect(tasks).toHaveLength(1); expect(rows(s.text())[0]).toBe(`- [ ] Plain todo <!--organized:${tasks[0].id}-->`); expect(rows(s.text())[1]).toBe('\t- [ ] '); s.done();
   });
   it('says so, and adds nothing, when the note it was typed in is no longer the open one', async () => {
     const s = await withTasks(1, ([id]) => line(' ', id)); const pick = vi.spyOn(s.plugin, 'pickTask').mockResolvedValue(); Notice.instances.length = 0;

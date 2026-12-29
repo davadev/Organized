@@ -133,12 +133,12 @@ describe('long-press marker menu', () => {
     expect(events).toEqual(['input.type']); expect(view.state.selection.main.head).toBe(view.state.doc.line(3).to);
     view.destroy();
   });
-  it('ticks a plain todo as a plain edit but lets an action marker act as typed', () => {
+  it('changes a plain todo as a plain edit and offers it only the statuses it can show by itself', () => {
     const { view, events, boxFor } = setup(); const box = boxFor(1);
     touch('touchstart', box); hold(); Menu.last!.items.find(i => i.title === '[x] Done')!.click(); vi.runOnlyPendingTimers();
     expect(view.state.doc.line(2).text).toBe('- [x] Plain'); expect(events).toEqual([undefined]);
-    touch('touchstart', box); hold(); Menu.last!.items.find(i => i.title === '[<] Schedule')!.click(); vi.runOnlyPendingTimers();
-    expect(view.state.doc.line(2).text).toBe('- [<] Plain'); expect(events).toEqual([undefined, 'input.type']);
+    touch('touchstart', box); hold(); Menu.last!.items.find(i => i.title === '[/] In progress')!.click(); vi.runOnlyPendingTimers();
+    expect(view.state.doc.line(2).text).toBe('- [/] Plain'); expect(events).toEqual([undefined, undefined]); expect(Menu.last!.items).toHaveLength(4);
     view.destroy();
   });
   it('writes nothing when the line changed or went away while the menu was open', () => {
@@ -193,9 +193,9 @@ describe('long-press marker menu in Reading view', () => {
     Menu.last!.items.find(i => i.title === '[<] Schedule')!.click(); vi.runOnlyPendingTimers(); await flush();
     expect(owner.service.clean).toHaveBeenCalledWith({ file, line: task }, '<'); expect(owner.trigger).toHaveBeenCalledWith({ file, line: { ...task, marker: '<' } });
   });
-  it('only ticks, reopens or cancels a plain todo, with no task created', async () => {
+  it('only changes the status shown by a plain todo, with no task created', async () => {
     const { owner, box } = reading('- [ ] T', { id: null });
-    touch('touchstart', box); hold(); expect(items()).toEqual(['[\u00a0] Open', '[x] Done', '[-] Cancel']);
+    touch('touchstart', box); hold(); expect(items()).toEqual(['[\u00a0] Open', '[x] Done', '[/] In progress', '[-] Cancel']);
     Menu.last!.items.find(i => i.title === '[x] Done')!.click(); vi.runOnlyPendingTimers(); await flush();
     expect(owner.service.clean).toHaveBeenCalledWith(expect.anything(), 'x'); expect(owner.trigger).not.toHaveBeenCalled();
   });

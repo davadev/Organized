@@ -2,7 +2,7 @@ import { Menu, TFile } from "obsidian";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type Organized from "./main";
-import { PLAIN_MARKERS, parseTasks, TaskLine } from "./codec";
+import { parseTasks, TaskLine } from "./codec";
 import { report } from "./service";
 
 /** The markers offered on a long press: only the ones that act (see the marker reference in the README), never formatting-only letters. Each has the icon its row shows. */
@@ -10,6 +10,8 @@ export const LONG_PRESS_MARKERS: readonly (readonly [marker: string, label: stri
   [" ", "Open", "circle"], ["x", "Done", "check"], ["/", "In progress", "play"], ["-", "Cancel", "x"], [">", "Forward", "arrow-right"], ["<", "Schedule", "calendar"], ["!", "Priority", "flag"], ["*", "Star", "star"],
   ["a", "Description", "text"], ["s", "Sources", "link"], ["j", "Projects", "folder"], ["r", "Recurring", "repeat"], ["n", "Convert to note", "file-plus"], ["t", "Add time", "timer"], ["+", "Add subtask", "list-plus"], ["B", "Blocked", "hourglass"],
 ];
+/** What a plain todo offers: the statuses it can show by itself. The other markers act on a task, and a marker never turns a plain todo into one. */
+const PLAIN_MARKERS = [" ", "x", "/", "-"];
 const HOLD_MS = 500;
 /** How far a finger may drift before the press becomes a scroll. */
 const SLOP = 10;
@@ -88,7 +90,7 @@ export function longPressMenu(owner: Organized): Extension {
       const task = this.taskAt(line.number); if (!task || !owner.settings.longPressMenu) return false;
       const active = owner.activeEditor();
       if (!active || active.editor.getValue() !== view.state.doc.toString() || owner.service.daily.date(active.file.path) === null) return false;
-      showMarkerMenu(at, hold, task.marker, ALL_MARKERS, marker => this.apply(line.from, line.text, marker));
+      showMarkerMenu(at, hold, task.marker, task.id ? ALL_MARKERS : PLAIN_MARKERS, marker => this.apply(line.from, line.text, marker));
       return true;
     }
     /** The todo on a line. The whole note is parsed: on its own, an indented subtask reads as a code block. */
@@ -100,13 +102,12 @@ export function longPressMenu(owner: Organized): Extension {
       const line = view.state.doc.lineAt(from); if (line.from !== from || line.text !== text) return;
       const task = this.taskAt(line.number)!;
       const at = line.from + task.prefix.length;
-      const plain = !task.id && PLAIN_MARKERS.includes(marker);
-      view.dispatch({ changes: { from: at, to: at + 1, insert: marker }, selection: { anchor: line.to }, ...(plain ? {} : { userEvent: "input.type" }) });
+      view.dispatch({ changes: { from: at, to: at + 1, insert: marker }, selection: { anchor: line.to }, ...(task.id ? { userEvent: "input.type" } : {}) });
     }
   });
 }
 
-/** The same menu on a Reading view checkbox. There is no typed input to lean on there, so the pick is written with the service and then run as the marker it is. A plain todo can only be ticked, reopened or canceled (typing anything else in Live Preview is what links it). */
+/** The same menu on a Reading view checkbox. There is no typed input to lean on there, so the pick is written with the service and then run as the marker it is. A plain todo only changes its marker. */
 export function readingLongPress(owner: Organized, box: HTMLElement, file: TFile, task: TaskLine): void {
   watchLongPress(box, () => box, (_box, at, hold) => {
     if (!owner.settings.longPressMenu || owner.service.daily.date(file.path) === null) return false;

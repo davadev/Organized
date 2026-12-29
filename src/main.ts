@@ -2,7 +2,7 @@ import { Editor, MarkdownView, Platform, Plugin, TFile, TFolder, WorkspaceLeaf }
 import { notify } from "./notice";
 import { Transaction } from "@codemirror/state";
 import { EditorView, ViewUpdate } from "@codemirror/view";
-import { ACTION_MARKERS, BLOCKED_MARKER, duplicateRepeats, parentIds, parseTasks, PLAIN_MARKERS, sameNesting, unclearIds, NOTE_MARKER, NoteSection, PROJECT_MARKER, RECURRING_MARKER, SECTION_MARKERS, SUBTASK_MARKER, TaskLine, TIME_MARKER, writeNoteSection } from "./codec";
+import { BLOCKED_MARKER, duplicateRepeats, parentIds, parseTasks, sameNesting, unclearIds, NOTE_MARKER, NoteSection, PROJECT_MARKER, RECURRING_MARKER, SECTION_MARKERS, SUBTASK_MARKER, TaskLine, TIME_MARKER, writeNoteSection } from "./codec";
 import { DEFAULT_SETTINGS, elapsed, localDate, markerOf, object, Settings, Status, Task, WorkSession } from "./model";
 import { settingsFrom } from "./model";
 import { BUDGET_KEYS, BudgetPeriod, projectName, Repository } from "./repository";
@@ -48,6 +48,8 @@ export default class Organized extends Plugin {
   /** The colour last seen on each project note. */
   private projectColors = new Map<string, string>();
   private pickerOpen = false;
+  /** A line of a note known to hold a plain todo (kept as one in the picker, or with its marker just erased), as it reads now; see `wasPlain`. */
+  private plainLine: { path: string; line: number; text: string } | null = null;
   private settingsRaw: Record<string, unknown> = {};
   private saveTail: Promise<unknown> = Promise.resolve();
   private loaded = false;
@@ -478,7 +480,7 @@ export default class Organized extends Plugin {
     // Finished tasks are history: offering them would bury a chore you repeat under every time you did it. Creating a new task stays one choice away.
     const tasks = duplicate ? [] : (await this.repo.list().catch((error: unknown) => { this.pickerOpen = false; throw error; })).filter(task => task.status === "open" || task.status === "in_progress");
     const picker = new TaskPicker(this.app, tasks, async choice => {
-      if (isKeepAsTodo(choice)) return;
+      if (isKeepAsTodo(choice)) { this.plainLine = { path: file.path, line: context.line.line, text: captured.split("\n")[context.line.line] }; return; }
       await this.run(async () => {
         if (this.taskSourceEditor()?.editor !== editor || editor.getValue() !== captured || JSON.stringify(editor.listSelections()) !== JSON.stringify(selection)) throw new Error("Editor changed while the picker was open. Line preserved; invoke attach/create to retry.");
         let task = typeof choice === "string" ? await this.repo.create(choice) : choice;
@@ -569,6 +571,18 @@ export default class Organized extends Plugin {
     const before = lines(update.startState.doc.toString());
     for (const [id, copies] of lines(update.state.doc.toString())) if (copies.length > 1 && copies.length > (before.get(id)?.length ?? 0)) notify(`“${copies[0].title}” is now on ${copies.length} lines`, "Delete one copy in this note: the status cannot change while there is more than one. For a separate task, use \"Duplicate as new task\".", { duration: 10000 });
   }
+  /** Whether the todo typed on `line` was a plain todo before this edit, so it is not a new checkbox to ask about: its marker was replaced, or erased a moment ago and typed again, or the person chose to keep it plain. */
+  private wasPlain(update: ViewUpdate, path: string, line: number): boolean {
+    const known = this.plainLine; this.plainLine = null;
+    const before = update.startState.doc.toString(); const text = before.split("\n")[line]; const next = update.state.doc.toString().split("\n")[line];
+    const old = parseTasks(before).find(t => t.line === line); const kept = known?.path === path && known.line === line && known.text === text;
+    if (old && !old.id) {
+      const at = old.prefix.length; const erased = text.slice(0, at) + text.slice(at + 1);
+      if (next === erased) this.plainLine = { path, line, text: erased };
+      if (next.slice(0, at) + next.slice(at + 1) === erased) return true;
+    }
+    return kept;
+  }
   onEditorUpdate(update: ViewUpdate): void {
     if (update.selectionSet) this.followCursor();
     if (!update.docChanged) return;
@@ -590,6 +604,7 @@ export default class Organized extends Plugin {
     if (this.tickedLinkedTask(update, active, user, pressed)) return;
     let touchedLines = 0; update.changes.iterChanges((_a, _b, from, to) => { touchedLines += update.state.doc.lineAt(to).number - update.state.doc.lineAt(from).number + 1; });
     if (touchedLines > 2) return;
+    const wasPlain = this.wasPlain(update, active.file.path, active.editor.getCursor().line);
     const context = this.current(active.editor, active.file); if (!context) return;
     const old = parseTasks(update.startState.doc.toString()).find(t => t.line === context.line.line);
     let changes = 0; let exactBlankCheckboxInsertion = false;
@@ -603,19 +618,10 @@ export default class Organized extends Plugin {
     if (!user && !(changes === 1 && exactBlankCheckboxInsertion && !context.line.id && context.line.marker === " " && !context.line.title)) return;
     // Enter on a todo leaves a blank `- [ ] ` below it; the first character typed there asks as well, as if the checkbox had just been typed.
     const firstCharacter = !!old && !old.id && old.marker === " " && !old.title && !!context.line.title;
-    if (!context.line.id && context.line.marker === " " && (!old || !/^\s*(?:[-+*]|\d+[.)]) \[ \]/.test(old.raw) || firstCharacter)) {
+    if (!context.line.id && context.line.marker === " " && !wasPlain && (!old || !/^\s*(?:[-+*]|\d+[.)]) \[ \]/.test(old.raw) || firstCharacter)) {
       queueMicrotask(() => { if (!this.pickerOpen) void this.pickTask(active.editor, active.file, false, true).catch(report); }); return;
     }
-    if (!context.line.id && context.line.title && ACTION_MARKERS.includes(context.line.marker) && !PLAIN_MARKERS.includes(context.line.marker.toLowerCase()) && context.line.marker !== old?.marker) {
-      queueMicrotask(() => { void this.run(async () => {
-        const fresh = await this.service.resolve(context);
-        const task = await this.repo.create(fresh.line.title);
-        const attached = await this.service.attach(context, task);
-        // Modal triggers must not run inside the serial queue they use later.
-        queueMicrotask(() => { void this.trigger(attached).catch(report); });
-      }); });
-      return;
-    }
+    // A marker typed in a plain todo is only that character: nothing but the picker or a command makes it a task.
     if (context.line.id && old?.marker !== context.line.marker) queueMicrotask(() => { void this.trigger(context).catch(report); });
   }
   /** Handles a one-character marker change on a linked task that the cursor-based path would miss: a checkbox clicked in Live Preview, which turns `[ ]` into `[x]` and any other marker into `[ ]`. Returns whether it did. */
